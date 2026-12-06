@@ -1,5 +1,5 @@
 @echo off
 cd /d "%~dp0"
-python save_sessions.py
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0save_sessions.ps1"
 echo.
 pause

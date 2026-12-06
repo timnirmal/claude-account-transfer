@@ -83,8 +83,14 @@ def desktop_running():
         names = subprocess.run(['ps', '-axo', 'ucomm='], capture_output=True, text=True).stdout.splitlines()
         return any(name.strip() == 'Claude' for name in names)
     if os.name == 'nt':
-        out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq Claude.exe', '/NH'], capture_output=True, text=True).stdout
-        return 'claude.exe' in out.lower()
+        # Only the main Claude Desktop program counts: not the `claude` command-line tool (same file name), and not a
+        # second window started with its own --user-data-dir profile (separate sign-in and chat list).
+        script = (r"""Get-CimInstance Win32_Process -Filter "Name='Claude.exe'" | Where-Object { """
+                  r"""$_.ExecutablePath -match 'WindowsApps\\Claude_|\\AnthropicClaude\\|\\Programs\\Claude\\' """
+                  r"""-and $_.CommandLine -notmatch 'user-data-dir' } | Measure-Object | Select-Object -ExpandProperty Count""")
+        out = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', script],
+                             capture_output=True, text=True).stdout.strip()
+        return out.isdigit() and int(out) > 0
     return False
 
 

@@ -69,7 +69,8 @@ def main():
     if not args.apply:
         print('\nPreview only. Quit Claude Desktop, then run again with --apply (or double-click restore_chats.bat).')
         return
-    if ca.desktop_running():
+    uses_real_folder = args.root == ca.sessions_root()  # Claude Desktop only matters for its own folder
+    if uses_real_folder and ca.desktop_running():
         print('\nClaude Desktop is running. Quit it fully (also from the system tray); this continues when it closes...', flush=True)
         while ca.desktop_running():
             time.sleep(2)

@@ -7,21 +7,32 @@ your computer. Claude Desktop keeps one small index file per chat per account. T
 tree, then add the chats to whichever account you switched to. Everything stays on your computer.
 
 ## Requirements
-- Claude Desktop (Windows or macOS) and [Python 3.9+](https://www.python.org/downloads/) on your PATH.
-- No packages to install.
+- **Windows:** nothing to install. The `.bat` files use Windows PowerShell, which is built into Windows.
+- **macOS / Linux:** [Python 3.9+](https://www.python.org/downloads/). No packages needed.
+- Claude Desktop.
 
-## Use
+## Use on Windows
 1. **Before you switch:** let running chats finish, then double-click `save_sessions.bat`.
-   It writes `exports/session-tree.txt` (a readable list of projects and chat trees) and
-   `exports/session-manifest.json` (what the restore uses). Archived chats are not included.
+   It writes `exports\session-tree.txt` (a readable list of projects and chat trees) and
+   `exports\session-manifest.json` (what the restore uses). Archived chats are not included.
 2. **Switch accounts:** sign in to the other account in Claude Desktop and open the **Code** tab once.
 3. **Restore:** double-click `restore_chats.bat`.
    - Check the `TARGET` line. It must be the account you want the chats in.
    - It shows how many chats are missing, then waits for you to quit Claude Desktop (also from the system tray).
    - Reopen Claude Desktop. The chats are there with their titles and tree.
 
-To preview without changing anything: `python restore_chats.py`.
-On macOS run `python3 save_sessions.py` and `python3 restore_chats.py --apply` instead of the `.bat` files.
+To preview without changing anything, run `restore_chats.ps1` with no switches:
+`powershell -ExecutionPolicy Bypass -File restore_chats.ps1`.
+
+## Use on macOS (or if you prefer Python)
+```
+python3 save_sessions.py             # before you switch
+python3 restore_chats.py             # preview, after signing in to the other account
+python3 restore_chats.py --apply     # do it (quit Claude Desktop first)
+```
+The Python and PowerShell versions share the same saved list, so you can save with one and restore with the other.
+Options: `--to <account-uuid>` (`-To` in PowerShell) picks a target account, `--root <folder>` (`-Root`) uses another
+`claude-code-sessions` folder.
 
 ## Run two accounts at the same time (Windows)
 Instead of signing out and in, keep each account signed in to its own Claude Desktop window.
@@ -38,18 +49,20 @@ officially support; it may stop working after an update.
 ## Safe by design
 - Only chat index files are written. Chat history is stored elsewhere and shared between accounts.
 - Existing chats are never overwritten, and chats you deleted in Claude Desktop are never brought back.
-- Before writing, the source index files are copied to `desktop-backups/`.
-- `exports/` and `desktop-backups/` contain your chat titles and are git-ignored. Don't commit or share them.
+- Before writing, the source index files are copied to `desktop-backups\`.
+- `exports\` and `desktop-backups\` contain your chat titles and are git-ignored. Don't commit or share them.
 
 ## Good to know
 - Keep the old account's folder: the restore copies from it.
 - Connectors, memory and settings belong to the account, not the chat index, so they are not moved.
-- `restore_chats.py --to <account-uuid>` picks a target; `--root <folder>` uses a different profile folder.
+- To label a project differently in the tree file, edit `PROJECT_NAMES` in `save_sessions.py` (or `$ProjectNames` in
+  `save_sessions.ps1`).
 - This relies on Claude Desktop's current on-disk layout, which is not a documented interface and may change.
   Use at your own risk, and quit Claude Desktop before restoring.
 
 ## Tests
-`python -m unittest discover -s tests`
+- Python: `python -m unittest discover -s tests`
+- PowerShell: `powershell -ExecutionPolicy Bypass -File tests\test_transfer.ps1`
 
 ## License
 MIT. Not affiliated with Anthropic.

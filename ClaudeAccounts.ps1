@@ -1,0 +1,247 @@
+# Helpers shared by save_sessions.ps1 and restore_chats.ps1 (Windows PowerShell 5.1, built into Windows).
+# Claude Desktop keeps one small index file per chat per account:
+#   %APPDATA%\Claude\claude-code-sessions\<account uuid>\<workspace uuid>\local_<id>.json
+# Every account's file for the same chat points at the same transcript through "cliSessionId", so a chat can be
+# added to another account by copying its index file. Only index files are written; chat history is not touched.
+
+Add-Type -AssemblyName System.Web.Extensions
+$script:Json = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+$script:Json.MaxJsonLength = [int]::MaxValue
+$script:Json.RecursionLimit = 1000
+$script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$script:UuidPattern = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+# Flags Claude Desktop sets when a chat was cut off by quitting; they make no sense in a new account.
+$script:StaleFlags = @('interruptedByQuitAt', 'interruptedUnseenResume', 'interruptedAwaitingPerson')
+
+# A tiny, fast scanner for the big chat index files: it reads only the top-level fields (strings, numbers, booleans;
+# nested objects and arrays are kept unparsed) and can drop top-level fields without touching anything else in the file.
+if (-not ('QuickJson' -as [type])) {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+public class RawJson {
+    string source; int start; int end;
+    public RawJson(string source, int start, int end) { this.source = source; this.start = start; this.end = end; }
+    public string Text { get { return source.Substring(start, end - start); } }
+}
+
+public static class QuickJson {
+    static int SkipWs(string s, int i) { while (i < s.Length && char.IsWhiteSpace(s[i])) i++; return i; }
+
+    static int SkipString(string s, int i) {
+        i++;
+        while (i < s.Length) {
+            char c = s[i];
+            if (c == '\\') i += 2; else if (c == '"') return i + 1; else i++;
+        }
+        throw new FormatException("unterminated string");
+    }
+
+    static int SkipValue(string s, int i) {
+        char c = s[i];
+        if (c == '"') return SkipString(s, i);
+        if (c == '{' || c == '[') {
+            int depth = 0;
+            while (i < s.Length) {
+                char d = s[i];
+                if (d == '"') { i = SkipString(s, i); continue; }
+                if (d == '{' || d == '[') depth++;
+                else if (d == '}' || d == ']') { depth--; if (depth == 0) return i + 1; }
+                i++;
+            }
+            throw new FormatException("unterminated value");
+        }
+        while (i < s.Length && ",}] \t\r\n".IndexOf(s[i]) < 0) i++;
+        return i;
+    }
+
+    static string Unescape(string s) {
+        if (s.IndexOf('\\') < 0) return s;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.Length; i++) {
+            char c = s[i];
+            if (c != '\\') { sb.Append(c); continue; }
+            i++;
+            char e = s[i];
+            if (e == 'n') sb.Append('\n'); else if (e == 't') sb.Append('\t'); else if (e == 'r') sb.Append('\r');
+            else if (e == 'b') sb.Append('\b'); else if (e == 'f') sb.Append('\f');
+            else if (e == 'u') { sb.Append((char)Convert.ToInt32(s.Substring(i + 1, 4), 16)); i += 4; }
+            else sb.Append(e);
+        }
+        return sb.ToString();
+    }
+
+    // Walks the top-level members of a JSON object, calling back with each key and the span of the whole member.
+    delegate void Member(string key, int memberStart, int valueStart, int valueEnd);
+
+    static void Walk(string s, Member visit) {
+        int i = SkipWs(s, 0);
+        if (i >= s.Length || s[i] != '{') throw new FormatException("not a JSON object");
+        i++;
+        while (true) {
+            i = SkipWs(s, i);
+            if (i >= s.Length) throw new FormatException("unterminated object");
+            if (s[i] == '}') break;
+            if (s[i] == ',') { i++; continue; }
+            if (s[i] != '"') throw new FormatException("expected a key");
+            int memberStart = i;
+            i = SkipString(s, i);
+            string key = Unescape(s.Substring(memberStart + 1, i - memberStart - 2));
+            i = SkipWs(s, i);
+            if (s[i] != ':') throw new FormatException("expected a colon");
+            i = SkipWs(s, i + 1);
+            int valueStart = i;
+            i = SkipValue(s, i);
+            visit(key, memberStart, valueStart, i);
+        }
+    }
+
+    public static Dictionary<string, object> TopLevel(string s) {
+        Dictionary<string, object> result = new Dictionary<string, object>();
+        Walk(s, delegate(string key, int memberStart, int vs, int ve) {
+            char c = s[vs];
+            if (c == '"') result[key] = Unescape(s.Substring(vs + 1, ve - vs - 2));
+            else if (c == '{' || c == '[') result[key] = new RawJson(s, vs, ve);
+            else {
+                string raw = s.Substring(vs, ve - vs);
+                if (raw == "true") result[key] = true;
+                else if (raw == "false") result[key] = false;
+                else if (raw == "null") result[key] = null;
+                else result[key] = double.Parse(raw, CultureInfo.InvariantCulture);
+            }
+        });
+        return result;
+    }
+
+    // The same JSON with the named top-level members removed; every kept member is copied exactly as written.
+    public static string RemoveKeys(string s, string[] keys) {
+        List<string> kept = new List<string>();
+        Walk(s, delegate(string key, int memberStart, int vs, int ve) {
+            if (Array.IndexOf(keys, key) < 0) kept.Add(s.Substring(memberStart, ve - memberStart));
+        });
+        return "{" + string.Join(",", kept.ToArray()) + "}";
+    }
+}
+"@
+}
+
+function Get-Field($Data, [string]$Key) {
+    if ($Data.ContainsKey($Key)) { return $Data[$Key] }
+    return $null
+}
+
+function Read-JsonFile([string]$Path) {
+    return $script:Json.DeserializeObject([System.IO.File]::ReadAllText($Path, $script:Utf8NoBom))
+}
+
+function Get-SessionsRoot {
+    if (-not $env:APPDATA) { throw 'APPDATA is not set.' }
+    return (Join-Path $env:APPDATA 'Claude\claude-code-sessions')
+}
+
+function Get-SignedInAccount {
+    try { $config = Read-JsonFile (Join-Path $env:APPDATA 'Claude\config.json') } catch { return $null }
+    $account = Get-Field $config 'lastKnownAccountUuid'
+    if ($account -is [string] -and $account -match $script:UuidPattern) { return $account }
+    return $null
+}
+
+function Get-AccountFolders([string]$Root) {
+    if (-not (Test-Path $Root)) { return @() }
+    return @(Get-ChildItem $Root -Directory | Where-Object { $_.Name -match $script:UuidPattern } | Sort-Object Name)
+}
+
+# The workspace folder an account really uses: the one holding the most chats (newest wins a tie).
+function Get-HomeWorkspace([string]$Root, [string]$Account) {
+    $folders = @(Get-ChildItem (Join-Path $Root $Account) -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match $script:UuidPattern })
+    if ($folders.Count -eq 0) { return $null }
+    $best = $folders | Sort-Object `
+        @{ Expression = { @(Get-ChildItem $_.FullName -Filter 'local_*.json' -File).Count }; Descending = $true }, `
+        @{ Expression = { $_.LastWriteTime }; Descending = $true } | Select-Object -First 1
+    return $best.Name
+}
+
+# Every chat index file as an object with Path, Name, Account, Data (the parsed JSON) and Written.
+function Read-Entries([string]$Root) {
+    $entries = New-Object System.Collections.Generic.List[object]
+    foreach ($file in (Get-ChildItem -Path (Join-Path $Root '*\*\local_*.json') -File -ErrorAction SilentlyContinue)) {
+        try { $data = [QuickJson]::TopLevel([System.IO.File]::ReadAllText($file.FullName, $script:Utf8NoBom)) } catch { continue }
+        if ($data -is [System.Collections.IDictionary] -and (Get-Field $data 'cliSessionId') -is [string]) {
+            $entries.Add([pscustomobject]@{ Path = $file.FullName; Name = $file.Name; Account = $file.Directory.Parent.Name
+                                            Data = $data; Written = $file.LastWriteTime })
+        }
+    }
+    return , $entries
+}
+
+function Get-DeletedIds([string]$Root) {
+    $ids = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($file in (Get-ChildItem -Path (Join-Path $Root '*\*\deleted_*') -File -ErrorAction SilentlyContinue)) {
+        [void]$ids.Add($file.Name.Substring('deleted_'.Length))
+    }
+    return , $ids
+}
+
+function Get-Alias($Entry) { return ($Entry.Name -replace '\.json$', '') -replace '^local_', '' }
+
+function Get-Activity($Data) {
+    $value = Get-Field $Data 'lastActivityAt'
+    if ($value -is [ValueType] -and $value -isnot [bool]) { return [double]$value }
+    return [double]0
+}
+
+# True only for the main Claude Desktop window's program (not the claude command-line tool, and not a second window
+# started with its own --user-data-dir profile, which has a separate sign-in and chat list).
+function Test-DesktopRunning {
+    $found = Get-CimInstance Win32_Process -Filter "Name='Claude.exe'" -ErrorAction SilentlyContinue | Where-Object {
+        $_.ExecutablePath -match 'WindowsApps\\Claude_|\\AnthropicClaude\\|\\Programs\\Claude\\' -and $_.CommandLine -notmatch 'user-data-dir'
+    }
+    return [bool]$found
+}
+
+function New-ChatIndex($Entries) {
+    $index = @{}
+    foreach ($entry in $Entries) {
+        $session = $entry.Data['cliSessionId']
+        if (-not $index.ContainsKey($session)) { $index[$session] = New-Object System.Collections.Generic.List[object] }
+        $index[$session].Add($entry)
+    }
+    return $index
+}
+
+# What adding a chat to $Account would do. Action is 'have', 'copy' (Entry is the file to copy from) or 'skip' (Detail says why).
+function Get-ChatPlan($Index, $Deleted, [string]$Session, [string]$Account) {
+    if (-not $Index.ContainsKey($Session)) { return @{ Action = 'skip'; Detail = 'no chat index file found for it on this computer' } }
+    $sources = $Index[$Session]
+    if (@($sources | Where-Object { $_.Account -eq $Account }).Count -gt 0) { return @{ Action = 'have' } }
+    if (@($sources | Where-Object { $Deleted.Contains((Get-Alias $_)) }).Count -gt 0) {
+        return @{ Action = 'skip'; Detail = 'it was deleted in Claude Desktop' }
+    }
+    $newest = $sources | Sort-Object @{ Expression = { Get-Activity $_.Data }; Descending = $true }, @{ Expression = { $_.Written }; Descending = $true } | Select-Object -First 1
+    return @{ Action = 'copy'; Entry = $newest }
+}
+
+# Write a chat's index file into the target account. Never overwrites; backs the source file up first.
+function Copy-ChatInto($Entry, [string]$Root, [string]$Account, [string]$Workspace, [string]$BackupDir) {
+    $target = Join-Path (Join-Path $Root $Account) $Workspace
+    $dest = Join-Path $target $Entry.Name
+    if ((Test-Path $dest) -or (Test-Path (Join-Path $target ('deleted_' + (Get-Alias $Entry))))) {
+        throw 'the target already has this chat or a deletion marker for it'
+    }
+    New-Item -ItemType Directory -Force $BackupDir | Out-Null
+    Copy-Item $Entry.Path (Join-Path $BackupDir ($Entry.Account.Substring(0, 8) + '-' + $Entry.Name))
+    $text = [QuickJson]::RemoveKeys([System.IO.File]::ReadAllText($Entry.Path, $script:Utf8NoBom), [string[]]$script:StaleFlags)
+    $bytes = $script:Utf8NoBom.GetBytes($text)
+    $stream = [System.IO.File]::Open($dest, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write)  # never replaces a file Claude made
+    try { $stream.Write($bytes, 0, $bytes.Length) } catch { $stream.Dispose(); Remove-Item $dest -ErrorAction SilentlyContinue; throw }
+    $stream.Dispose()
+    return $dest
+}
+
+function New-BackupDir([string]$Base) {
+    return (Join-Path $Base ('desktop-backups\' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6)))
+}
