@@ -1,0 +1,125 @@
+"""Read and copy the small per-account chat index files that Claude Desktop keeps for its Code tab.
+
+Layout: <sessions root>/<account uuid>/<workspace uuid>/local_<id>.json. Every account's file for the same chat
+points at the same Claude Code transcript through "cliSessionId", so a chat can be added to another account by
+copying its index file. Only index files are ever written; chat history is not touched."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+UUID = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+# Flags Claude Desktop sets when a chat was cut off by quitting; they make no sense in a new account.
+STALE_FLAGS = ('interruptedByQuitAt', 'interruptedUnseenResume', 'interruptedAwaitingPerson')
+
+
+def _app_data():
+    if sys.platform == 'darwin':
+        return Path.home() / 'Library/Application Support/Claude'
+    if os.name == 'nt' and os.environ.get('APPDATA'):
+        return Path(os.environ['APPDATA']) / 'Claude'
+    return Path.home() / '.config/Claude'
+
+
+def sessions_root():
+    return _app_data() / 'claude-code-sessions'
+
+
+def signed_in_account():
+    """The account Claude Desktop last reported as signed in, or None."""
+    try:
+        data = json.loads((_app_data() / 'config.json').read_text(encoding='utf-8'))
+        account = data.get('lastKnownAccountUuid') if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+    return account if isinstance(account, str) and UUID.fullmatch(account) else None
+
+
+def accounts(root):
+    return sorted(p for p in root.iterdir() if p.is_dir() and UUID.fullmatch(p.name)) if root.is_dir() else []
+
+
+def home_workspace(root, account):
+    """The workspace folder an account really uses: the one holding the most chats (newest wins a tie)."""
+    folders = [p for p in (root / account).iterdir() if p.is_dir() and UUID.fullmatch(p.name)] if (root / account).is_dir() else []
+    if not folders:
+        return None
+    return max(folders, key=lambda p: (sum(1 for _ in p.glob('local_*.json')), p.stat().st_mtime)).name
+
+
+def read_entries(root):
+    """Every chat index file as a (path, data) pair."""
+    found = []
+    for path in root.glob('*/*/local_*.json'):
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get('cliSessionId'), str):
+            found.append((path, data))
+    return found
+
+
+def account_of(path):
+    return path.parent.parent.name
+
+
+def deleted_ids(root):
+    return {p.name.removeprefix('deleted_') for p in root.glob('*/*/deleted_*') if p.is_file()}
+
+
+def activity(data):
+    value = data.get('lastActivityAt')
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+
+
+def desktop_running():
+    if sys.platform == 'darwin':
+        names = subprocess.run(['ps', '-axo', 'ucomm='], capture_output=True, text=True).stdout.splitlines()
+        return any(name.strip() == 'Claude' for name in names)
+    if os.name == 'nt':
+        out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq Claude.exe', '/NH'], capture_output=True, text=True).stdout
+        return 'claude.exe' in out.lower()
+    return False
+
+
+def plan(root, entries, session, account):
+    """Decide what adding a chat to `account` would do: ('have', None) | ('copy', (path, data)) | ('skip', reason)."""
+    mine = [1 for path, data in entries if data['cliSessionId'] == session and account_of(path) == account]
+    if mine:
+        return 'have', None
+    sources = [(path, data) for path, data in entries if data['cliSessionId'] == session]
+    if not sources:
+        return 'skip', 'no chat index file found for it on this computer'
+    deleted = deleted_ids(root)
+    if any(path.stem.removeprefix('local_') in deleted for path, _ in sources):
+        return 'skip', 'it was deleted in Claude Desktop'
+    return 'copy', max(sources, key=lambda item: (activity(item[1]), item[0].stat().st_mtime))
+
+
+def copy_into(source, data, root, account, workspace, backup_dir):
+    """Write the chat's index file into the target account. Never overwrites; backs the source file up first."""
+    target = root / account / workspace
+    dest = target / source.name
+    if dest.exists() or (target / ('deleted_' + source.stem.removeprefix('local_'))).exists():
+        raise ValueError('the target already has this chat or a deletion marker for it')
+    backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    shutil.copyfile(source, backup_dir / (source.parent.parent.name[:8] + '-' + source.name))
+    copied = {k: v for k, v in data.items() if k not in STALE_FLAGS}
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # exclusive: never replaces a file Claude made
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as out:
+            json.dump(copied, out, ensure_ascii=False)
+    except OSError:
+        dest.unlink(missing_ok=True)
+        raise
+    return dest
+
+
+def new_backup_dir(base):
+    return Path(base) / 'desktop-backups' / (datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:6])

@@ -1,0 +1,4 @@
+# Your chat titles and backups live here. Never commit them.
+/exports/
+/desktop-backups/
+__pycache__/
