@@ -23,6 +23,18 @@ tree, then add the chats to whichever account you switched to. Everything stays 
 To preview without changing anything: `python restore_chats.py`.
 On macOS run `python3 save_sessions.py` and `python3 restore_chats.py --apply` instead of the `.bat` files.
 
+## Run two accounts at the same time (Windows)
+Instead of signing out and in, keep each account signed in to its own Claude Desktop window.
+1. Double-click `second-account\open_second_claude.bat`. A second Claude Desktop opens with an empty profile.
+2. Sign in there with your other account. It stays signed in; open it again any time with the same file.
+3. For a third account, run `second-account\open_second_claude.bat work` (any name using letters, digits, `-` or `_`).
+
+Your normal Claude shortcut still opens your first account. Each extra account keeps its profile in
+`%USERPROFILE%\ClaudeProfiles\<name>`, outside this repo. The save and restore scripts work with the normal
+Claude Desktop profile only; they do not read these extra profiles.
+This works by starting Claude Desktop with Electron's `--user-data-dir` option, which Claude Desktop does not
+officially support; it may stop working after an update.
+
 ## Safe by design
 - Only chat index files are written. Chat history is stored elsewhere and shared between accounts.
 - Existing chats are never overwritten, and chats you deleted in Claude Desktop are never brought back.
