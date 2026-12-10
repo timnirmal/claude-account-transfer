@@ -137,13 +137,41 @@ function Read-JsonFile([string]$Path) {
     return $script:Json.DeserializeObject([System.IO.File]::ReadAllText($Path, $script:Utf8NoBom))
 }
 
-function Get-SessionsRoot {
-    if (-not $env:APPDATA) { throw 'APPDATA is not set.' }
-    return (Join-Path $env:APPDATA 'Claude\claude-code-sessions')
+# A second Claude Desktop window started by second-account\open_second_claude.bat keeps its own data (its own
+# sign-in and chat list) in %USERPROFILE%\ClaudeProfiles\<name>. Without a profile name, everything below means the
+# normal Claude Desktop window.
+function Get-AppFolder([string]$Profile) {
+    if (-not $Profile) {
+        if (-not $env:APPDATA) { throw 'APPDATA is not set.' }
+        return (Join-Path $env:APPDATA 'Claude')
+    }
+    if ($Profile -notmatch '^[A-Za-z0-9_-]{1,40}$') { throw 'A profile name may only use letters, digits, - and _.' }
+    return (Join-Path $env:USERPROFILE "ClaudeProfiles\$Profile")
 }
 
-function Get-SignedInAccount {
-    try { $config = Read-JsonFile (Join-Path $env:APPDATA 'Claude\config.json') } catch { return $null }
+function Get-SessionsRoot([string]$Profile) {
+    return (Join-Path (Get-AppFolder $Profile) 'claude-code-sessions')
+}
+
+# Every chat folder that exists on this computer: the normal window's and each second window's.
+function Get-KnownRoots {
+    $roots = @()
+    $default = Get-SessionsRoot
+    if (Test-Path $default) { $roots += $default }
+    $profiles = Join-Path $env:USERPROFILE 'ClaudeProfiles'
+    if (Test-Path $profiles) {
+        foreach ($dir in (Get-ChildItem $profiles -Directory)) {
+            $root = Join-Path $dir.FullName 'claude-code-sessions'
+            if (Test-Path $root) { $roots += $root }
+        }
+    }
+    return , $roots
+}
+
+function Get-FullRoot([string]$Root) { return ([System.IO.Path]::GetFullPath($Root)).TrimEnd('\') }
+
+function Get-SignedInAccount([string]$Profile) {
+    try { $config = Read-JsonFile (Join-Path (Get-AppFolder $Profile) 'config.json') } catch { return $null }
     $account = Get-Field $config 'lastKnownAccountUuid'
     if ($account -is [string] -and $account -match $script:UuidPattern) { return $account }
     return $null
@@ -165,14 +193,14 @@ function Get-HomeWorkspace([string]$Root, [string]$Account) {
     return $best.Name
 }
 
-# Every chat index file as an object with Path, Name, Account, Data (the parsed JSON) and Written.
+# Every chat index file as an object with Path, Name, Account, Root, Data (the top-level fields) and Written.
 function Read-Entries([string]$Root) {
     $entries = New-Object System.Collections.Generic.List[object]
     foreach ($file in (Get-ChildItem -Path (Join-Path $Root '*\*\local_*.json') -File -ErrorAction SilentlyContinue)) {
         try { $data = [QuickJson]::TopLevel([System.IO.File]::ReadAllText($file.FullName, $script:Utf8NoBom)) } catch { continue }
         if ($data -is [System.Collections.IDictionary] -and (Get-Field $data 'cliSessionId') -is [string]) {
             $entries.Add([pscustomobject]@{ Path = $file.FullName; Name = $file.Name; Account = $file.Directory.Parent.Name
-                                            Data = $data; Written = $file.LastWriteTime })
+                                            Root = (Get-FullRoot $Root); Data = $data; Written = $file.LastWriteTime })
         }
     }
     return , $entries
@@ -194,13 +222,16 @@ function Get-Activity($Data) {
     return [double]0
 }
 
-# True only for the main Claude Desktop window's program (not the claude command-line tool, and not a second window
-# started with its own --user-data-dir profile, which has a separate sign-in and chat list).
-function Test-DesktopRunning {
-    $found = Get-CimInstance Win32_Process -Filter "Name='Claude.exe'" -ErrorAction SilentlyContinue | Where-Object {
-        $_.ExecutablePath -match 'WindowsApps\\Claude_|\\AnthropicClaude\\|\\Programs\\Claude\\' -and $_.CommandLine -notmatch 'user-data-dir'
+# True while a Claude Desktop window is running: the normal one, or with -Profile the second window of that name.
+# The claude command-line tool (same file name) never counts.
+function Test-DesktopRunning([string]$Profile) {
+    $desktop = Get-CimInstance Win32_Process -Filter "Name='Claude.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -match 'WindowsApps\\Claude_|\\AnthropicClaude\\|\\Programs\\Claude\\' }
+    if ($Profile) {
+        $pattern = 'ClaudeProfiles\\' + [regex]::Escape($Profile) + '("|\s|$)'
+        return [bool]($desktop | Where-Object { $_.CommandLine -match $pattern })
     }
-    return [bool]$found
+    return [bool]($desktop | Where-Object { $_.CommandLine -notmatch 'user-data-dir' })
 }
 
 function New-ChatIndex($Entries) {
@@ -213,11 +244,13 @@ function New-ChatIndex($Entries) {
     return $index
 }
 
-# What adding a chat to $Account would do. Action is 'have', 'copy' (Entry is the file to copy from) or 'skip' (Detail says why).
-function Get-ChatPlan($Index, $Deleted, [string]$Session, [string]$Account) {
+# What adding a chat to $Account (in the chat folder $TargetRoot) would do. Action is 'have', 'copy' (Entry is the file
+# to copy from, which may be in another window's folder) or 'skip' (Detail says why).
+function Get-ChatPlan($Index, $Deleted, [string]$Session, [string]$TargetRoot, [string]$Account) {
     if (-not $Index.ContainsKey($Session)) { return @{ Action = 'skip'; Detail = 'no chat index file found for it on this computer' } }
     $sources = $Index[$Session]
-    if (@($sources | Where-Object { $_.Account -eq $Account }).Count -gt 0) { return @{ Action = 'have' } }
+    $targetFull = Get-FullRoot $TargetRoot
+    if (@($sources | Where-Object { $_.Root -eq $targetFull -and $_.Account -eq $Account }).Count -gt 0) { return @{ Action = 'have' } }
     if (@($sources | Where-Object { $Deleted.Contains((Get-Alias $_)) }).Count -gt 0) {
         return @{ Action = 'skip'; Detail = 'it was deleted in Claude Desktop' }
     }

@@ -1,7 +1,8 @@
 # Saves the signed-in Claude Desktop account's chat list (archived chats left out) and its project/session tree.
 # Writes exports\session-manifest.json (read by restore_chats.ps1) and exports\session-tree.txt (for reading), plus a
 # dated copy of both under exports\session-snapshots\. Run it before you switch accounts.
-param([string]$Root, [string]$Account)
+# With -Profile <name> it reads a second Claude Desktop window (see second-account\) instead of the normal one.
+param([string]$Root, [string]$Account, [string]$Profile)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'ClaudeAccounts.ps1')
@@ -22,9 +23,18 @@ function Get-Project($Data) {
     return $cwd
 }
 
-if (-not $Root) { $Root = Get-SessionsRoot }
-if (-not $Account) { $Account = Get-SignedInAccount }
-if (-not $Account) { Write-Host 'Could not tell which account is signed in. Pass -Account <uuid>.'; exit 1 }
+if (-not $Root) { $Root = Get-SessionsRoot $Profile }
+if (-not $Account) { $Account = Get-SignedInAccount $Profile }
+if (-not $Account) {
+    Write-Host 'Could not tell which account is signed in. Pass -Account <uuid>.'
+    if ($Profile) { Write-Host "Open the '$Profile' window, sign in, open the Code tab and start a chat, then try again." }
+    exit 1
+}
+if (-not (Test-Path $Root)) {
+    Write-Host "No chat folder at $Root yet."
+    if ($Profile) { Write-Host "Open the '$Profile' window, sign in, open the Code tab and start a chat, then try again." }
+    exit 1
+}
 
 $deleted = Get-DeletedIds $Root
 $best = @{}

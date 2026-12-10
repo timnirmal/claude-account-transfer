@@ -42,10 +42,11 @@ class Transfer(unittest.TestCase):
 
     def test_plan_and_copy(self):
         entries = ca.read_entries(self.root)
-        self.assertEqual(ca.plan(self.root, entries, 'chat-1', A)[0], 'have')
-        self.assertEqual(ca.plan(self.root, entries, 'nope', B)[0], 'skip')
-        self.assertEqual(ca.plan(self.root, entries, 'chat-4', B)[0], 'skip')  # deleted: never brought back
-        action, (source, data) = ca.plan(self.root, entries, 'chat-1', B)
+        deleted = ca.deleted_ids(self.root)
+        self.assertEqual(ca.plan(entries, deleted, 'chat-1', self.root, A)[0], 'have')
+        self.assertEqual(ca.plan(entries, deleted, 'nope', self.root, B)[0], 'skip')
+        self.assertEqual(ca.plan(entries, deleted, 'chat-4', self.root, B)[0], 'skip')  # deleted: never brought back
+        action, (source, data) = ca.plan(entries, deleted, 'chat-1', self.root, B)
         self.assertEqual(action, 'copy')
         backup = Path(self.tmp.name) / 'backup'
         dest = ca.copy_into(source, data, self.root, B, W, backup)
@@ -55,7 +56,25 @@ class Transfer(unittest.TestCase):
         self.assertTrue(any(backup.iterdir()))
         with self.assertRaises(ValueError):  # never overwrites
             ca.copy_into(source, data, self.root, B, W, backup)
-        self.assertEqual(ca.plan(self.root, ca.read_entries(self.root), 'chat-1', B)[0], 'have')
+        self.assertEqual(ca.plan(ca.read_entries(self.root), deleted, 'chat-1', self.root, B)[0], 'have')
+
+    def test_chat_can_be_copied_into_a_second_windows_folder(self):
+        second = Path(self.tmp.name) / 'second' / 'claude-code-sessions'
+        (second / A / W).mkdir(parents=True)  # the same account id is signed in in the second window too
+        both = ca.read_entries(self.root) + ca.read_entries(second)
+        deleted = ca.deleted_ids(self.root)
+        action, (source, data) = ca.plan(both, deleted, 'chat-2', second, A)
+        self.assertEqual(action, 'copy')  # lacking in the second folder, even though account A has it in the first
+        self.assertEqual(ca.root_of(source), self.root)
+        dest = ca.copy_into(source, data, second, A, W, Path(self.tmp.name) / 'backup2')
+        self.assertEqual(ca.root_of(dest), second)
+        both = ca.read_entries(self.root) + ca.read_entries(second)
+        self.assertEqual(ca.plan(both, deleted, 'chat-2', second, A)[0], 'have')
+
+    def test_profile_folders_and_name_check(self):
+        self.assertEqual(ca.sessions_root('account2'), Path.home() / 'ClaudeProfiles' / 'account2' / 'claude-code-sessions')
+        with self.assertRaises(ValueError):
+            ca.app_folder('..\\evil')
 
     def test_home_workspace(self):
         self.assertEqual(ca.home_workspace(self.root, A), W)

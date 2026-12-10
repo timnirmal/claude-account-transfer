@@ -36,10 +36,10 @@ try {
     $index = New-ChatIndex $entries
     $deleted = Get-DeletedIds $root
     Check 'reads 3 entries' $entries.Count 3
-    Check 'plan: already there' (Get-ChatPlan $index $deleted 'chat-1' $A).Action 'have'
-    Check 'plan: unknown chat' (Get-ChatPlan $index $deleted 'nope' $B).Action 'skip'
-    Check 'plan: deleted chat is not brought back' (Get-ChatPlan $index $deleted 'chat-4' $B).Action 'skip'
-    $plan = Get-ChatPlan $index $deleted 'chat-1' $B
+    Check 'plan: already there' (Get-ChatPlan $index $deleted 'chat-1' $root $A).Action 'have'
+    Check 'plan: unknown chat' (Get-ChatPlan $index $deleted 'nope' $root $B).Action 'skip'
+    Check 'plan: deleted chat is not brought back' (Get-ChatPlan $index $deleted 'chat-4' $root $B).Action 'skip'
+    $plan = Get-ChatPlan $index $deleted 'chat-1' $root $B
     Check 'plan: copy' $plan.Action 'copy'
     Check 'home workspace' (Get-HomeWorkspace $root $A) $W
     Check 'home workspace of unknown account' (Get-HomeWorkspace $root '44444444-4444-4444-4444-444444444444') $null
@@ -51,8 +51,30 @@ try {
     $refused = $false
     try { [void](Copy-ChatInto $plan.Entry $root $B $W (Join-Path $tmp 'backup')) } catch { $refused = $true }
     Check 'never overwrites' $refused $true
-    $again = Get-ChatPlan (New-ChatIndex (Read-Entries $root)) $deleted 'chat-1' $B
+    $again = Get-ChatPlan (New-ChatIndex (Read-Entries $root)) $deleted 'chat-1' $root $B
     Check 'plan after copy' $again.Action 'have'
+
+    # A second window has its own chat folder. The same account signed in there still lacks the chat, and the
+    # chat can be copied from the first folder into the second.
+    $root2 = Join-Path $tmp 'second\claude-code-sessions'
+    New-Item -ItemType Directory -Force (Join-Path (Join-Path $root2 $A) $W) | Out-Null
+    $both = New-Object System.Collections.Generic.List[object]
+    foreach ($folder in @($root, $root2)) { foreach ($entry in (Read-Entries $folder)) { $both.Add($entry) } }
+    $bothIndex = New-ChatIndex $both
+    $cross = Get-ChatPlan $bothIndex $deleted 'chat-2' $root2 $A
+    Check 'cross-window plan needs a copy even for the same account id' $cross.Action 'copy'
+    Check 'cross-window source is the first folder' $cross.Entry.Root (Get-FullRoot $root)
+    $crossDest = Copy-ChatInto $cross.Entry $root2 $A $W (Join-Path $tmp 'backup2')
+    Check 'cross-window copy lands in the second folder' $crossDest.StartsWith((Get-FullRoot $root2)) $true
+    $both2 = New-Object System.Collections.Generic.List[object]
+    foreach ($folder in @($root, $root2)) { foreach ($entry in (Read-Entries $folder)) { $both2.Add($entry) } }
+    Check 'cross-window plan after copy' (Get-ChatPlan (New-ChatIndex $both2) $deleted 'chat-2' $root2 $A).Action 'have'
+
+    # Profile names are validated and map to the second window's folders.
+    Check 'profile folder' ((Get-SessionsRoot 'account2') -like '*ClaudeProfiles\account2\claude-code-sessions') $true
+    $bad = $false
+    try { [void](Get-AppFolder '..\evil') } catch { $bad = $true }
+    Check 'bad profile name rejected' $bad $true
 } finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

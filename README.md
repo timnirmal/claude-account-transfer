@@ -31,8 +31,8 @@ python3 restore_chats.py             # preview, after signing in to the other ac
 python3 restore_chats.py --apply     # do it (quit Claude Desktop first)
 ```
 The Python and PowerShell versions share the same saved list, so you can save with one and restore with the other.
-Options: `--to <account-uuid>` (`-To` in PowerShell) picks a target account, `--root <folder>` (`-Root`) uses another
-`claude-code-sessions` folder.
+Options: `--profile <name>` (`-Profile` in PowerShell) works on a second window (see below), `--to <account-uuid>`
+(`-To`) picks a target account, `--root <folder>` (`-Root`) uses one specific `claude-code-sessions` folder.
 
 ## Run two accounts at the same time (Windows)
 Instead of signing out and in, keep each account signed in to its own Claude Desktop window.
@@ -41,10 +41,23 @@ Instead of signing out and in, keep each account signed in to its own Claude Des
 3. For a third account, run `second-account\open_second_claude.bat work` (any name using letters, digits, `-` or `_`).
 
 Your normal Claude shortcut still opens your first account. Each extra account keeps its profile in
-`%USERPROFILE%\ClaudeProfiles\<name>`, outside this repo. The save and restore scripts work with the normal
-Claude Desktop profile only; they do not read these extra profiles.
+`%USERPROFILE%\ClaudeProfiles\<name>`, outside this repo.
 This works by starting Claude Desktop with Electron's `--user-data-dir` option, which Claude Desktop does not
 officially support; it may stop working after an update.
+
+### Save and restore chats with the second window
+Each window has its own chat list, so the scripts take a profile name (`account2` unless you chose another).
+In the second window, sign in, open the **Code** tab and start a chat once, so it creates its chat folder.
+- `second-account\save_from_second_window.bat` saves that window's chat list.
+- `second-account\restore_into_second_window.bat` adds the saved chats to the account signed in there. The chats can
+  come from the normal window's folder or any other window's: the restore looks in all of them. Quit the second
+  window first (the script waits for it).
+- The same, from a command line: `save_sessions.bat account2`, `restore_chats.bat account2`,
+  `python3 restore_chats.py --profile account2 --apply`.
+
+The saved list is one file, `exports\session-manifest.json`: the newest save wins (older ones are kept under
+`exports\session-snapshots\`). So to move chats from the normal window to the second one, save from the normal
+window first, then restore into the second.
 
 ## Safe by design
 - Only chat index files are written. Chat history is stored elsewhere and shared between accounts.

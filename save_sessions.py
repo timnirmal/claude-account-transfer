@@ -72,12 +72,19 @@ def render(chats, account):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', type=Path, default=ca.sessions_root(), help='claude-code-sessions folder')
-    parser.add_argument('--account', help='account UUID (default: the account Claude Desktop is signed in to)')
+    parser.add_argument('--profile', help='read a second Claude Desktop window (see second-account/) instead of the normal one')
+    parser.add_argument('--root', type=Path, help='claude-code-sessions folder (default: the normal window\'s, or the profile\'s)')
+    parser.add_argument('--account', help='account UUID (default: the account that window is signed in to)')
     args = parser.parse_args()
-    account = args.account or ca.signed_in_account()
+    root = args.root or ca.sessions_root(args.profile)
+    account = args.account or ca.signed_in_account(args.profile)
     if not account:
-        raise SystemExit('Could not tell which account is signed in. Pass --account <uuid>.')
+        hint = f" Open the '{args.profile}' window, sign in, open the Code tab and start a chat, then try again." if args.profile else ''
+        raise SystemExit(f'Could not tell which account is signed in. Pass --account <uuid>.{hint}')
+    if not root.is_dir():
+        hint = f" Open the '{args.profile}' window, sign in, open the Code tab and start a chat, then try again." if args.profile else ''
+        raise SystemExit(f'No chat folder at {root} yet.{hint}')
+    args.root = root
     chats = collect(args.root, account)
     if not chats:
         raise SystemExit('No chats found for that account.')

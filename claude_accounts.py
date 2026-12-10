@@ -26,14 +26,33 @@ def _app_data():
     return Path.home() / '.config/Claude'
 
 
-def sessions_root():
-    return _app_data() / 'claude-code-sessions'
+def app_folder(profile=None):
+    """Claude Desktop's data folder. A second window started by second-account/ keeps its own, in
+    ~/ClaudeProfiles/<name>, with its own sign-in and chat list; without a profile name this is the normal window's."""
+    if profile is None:
+        return _app_data()
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,40}', profile):
+        raise ValueError('A profile name may only use letters, digits, - and _.')
+    return Path.home() / 'ClaudeProfiles' / profile
 
 
-def signed_in_account():
-    """The account Claude Desktop last reported as signed in, or None."""
+def sessions_root(profile=None):
+    return app_folder(profile) / 'claude-code-sessions'
+
+
+def known_roots():
+    """Every chat folder that exists on this computer: the normal window's and each second window's."""
+    roots = [sessions_root()]
+    profiles = Path.home() / 'ClaudeProfiles'
+    if profiles.is_dir():
+        roots += [p / 'claude-code-sessions' for p in sorted(profiles.iterdir()) if p.is_dir()]
+    return [r for r in roots if r.is_dir()]
+
+
+def signed_in_account(profile=None):
+    """The account that window last reported as signed in, or None."""
     try:
-        data = json.loads((_app_data() / 'config.json').read_text(encoding='utf-8'))
+        data = json.loads((app_folder(profile) / 'config.json').read_text(encoding='utf-8'))
         account = data.get('lastKnownAccountUuid') if isinstance(data, dict) else None
     except (OSError, ValueError):
         return None
@@ -69,6 +88,10 @@ def account_of(path):
     return path.parent.parent.name
 
 
+def root_of(path):
+    return path.parent.parent.parent
+
+
 def deleted_ids(root):
     return {p.name.removeprefix('deleted_') for p in root.glob('*/*/deleted_*') if p.is_file()}
 
@@ -78,31 +101,38 @@ def activity(data):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 
 
-def desktop_running():
+def desktop_running(profile=None):
+    """True while Claude Desktop is running: the normal window, or with `profile` the second window of that name."""
     if sys.platform == 'darwin':
         names = subprocess.run(['ps', '-axo', 'ucomm='], capture_output=True, text=True).stdout.splitlines()
         return any(name.strip() == 'Claude' for name in names)
     if os.name == 'nt':
-        # Only the main Claude Desktop program counts: not the `claude` command-line tool (same file name), and not a
-        # second window started with its own --user-data-dir profile (separate sign-in and chat list).
+        # Never counts the `claude` command-line tool (same file name). The normal window has no --user-data-dir.
+        if profile is None:
+            test = r"""$_.CommandLine -notmatch 'user-data-dir'"""
+        else:
+            app_folder(profile)  # validates the name
+            test = r"""$_.CommandLine -match 'ClaudeProfiles\\""" + re.escape(profile) + r"""("|\s|$)'"""
         script = (r"""Get-CimInstance Win32_Process -Filter "Name='Claude.exe'" | Where-Object { """
                   r"""$_.ExecutablePath -match 'WindowsApps\\Claude_|\\AnthropicClaude\\|\\Programs\\Claude\\' """
-                  r"""-and $_.CommandLine -notmatch 'user-data-dir' } | Measure-Object | Select-Object -ExpandProperty Count""")
+                  r"""-and """ + test + r""" } | Measure-Object | Select-Object -ExpandProperty Count""")
         out = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', script],
                              capture_output=True, text=True).stdout.strip()
         return out.isdigit() and int(out) > 0
     return False
 
 
-def plan(root, entries, session, account):
-    """Decide what adding a chat to `account` would do: ('have', None) | ('copy', (path, data)) | ('skip', reason)."""
-    mine = [1 for path, data in entries if data['cliSessionId'] == session and account_of(path) == account]
+def plan(entries, deleted, session, target_root, account):
+    """Decide what adding a chat to `account` in the chat folder `target_root` would do:
+    ('have', None) | ('copy', (path, data)) | ('skip', reason). The file to copy may be in another window's folder.
+    `entries` come from read_entries (all folders to copy from); `deleted` is a set of deleted_ids."""
+    mine = [1 for path, data in entries
+            if data['cliSessionId'] == session and account_of(path) == account and root_of(path) == target_root]
     if mine:
         return 'have', None
     sources = [(path, data) for path, data in entries if data['cliSessionId'] == session]
     if not sources:
         return 'skip', 'no chat index file found for it on this computer'
-    deleted = deleted_ids(root)
     if any(path.stem.removeprefix('local_') in deleted for path, _ in sources):
         return 'skip', 'it was deleted in Claude Desktop'
     return 'copy', max(sources, key=lambda item: (activity(item[1]), item[0].stat().st_mtime))
