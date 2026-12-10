@@ -91,6 +91,9 @@ if (-not $Apply) {
 if (-not $customRoot -and (Test-DesktopRunning $Profile)) {
     Write-Host ''
     Write-Host "Claude Desktop ($windowName) is running. Quit it fully (also from the system tray); this continues when it closes..."
+    Write-Host 'Closing the window with the X button is not enough: it keeps running in the tray. Quit it from the tray icon,'
+    $stopFile = if ($Profile) { 'second-account\stop_second_window.bat' } else { 'stop_normal_window.bat' }
+    Write-Host "or double-click $stopFile in another window to stop it."
     while (Test-DesktopRunning $Profile) { Start-Sleep -Seconds 2 }
     Start-Sleep -Seconds 2
 }

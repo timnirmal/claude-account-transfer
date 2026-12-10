@@ -222,16 +222,22 @@ function Get-Activity($Data) {
     return [double]0
 }
 
-# True while a Claude Desktop window is running: the normal one, or with -Profile the second window of that name.
-# The claude command-line tool (same file name) never counts.
-function Test-DesktopRunning([string]$Profile) {
-    $desktop = Get-CimInstance Win32_Process -Filter "Name='Claude.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.ExecutablePath -match 'WindowsApps\\Claude_|\\AnthropicClaude\\|\\Programs\\Claude\\' }
+# The Claude Desktop programs that are running: the normal window's, with -Profile a second window's, or -All of them.
+# Closing a window with its X button leaves these running in the tray. The claude command-line tool (same file name)
+# is never included.
+function Get-DesktopProcesses([string]$Profile, [switch]$All) {
+    $desktop = @(Get-CimInstance Win32_Process -Filter "Name='Claude.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -match 'WindowsApps\\Claude_|\\AnthropicClaude\\|\\Programs\\Claude\\' })
+    if ($All) { return $desktop }
     if ($Profile) {
         $pattern = 'ClaudeProfiles\\' + [regex]::Escape($Profile) + '("|\s|$)'
-        return [bool]($desktop | Where-Object { $_.CommandLine -match $pattern })
+        return @($desktop | Where-Object { $_.CommandLine -match $pattern })
     }
-    return [bool]($desktop | Where-Object { $_.CommandLine -notmatch 'user-data-dir' })
+    return @($desktop | Where-Object { $_.CommandLine -notmatch 'ClaudeProfiles\\' })
+}
+
+function Test-DesktopRunning([string]$Profile) {
+    return (@(Get-DesktopProcesses $Profile).Count -gt 0)
 }
 
 function New-ChatIndex($Entries) {

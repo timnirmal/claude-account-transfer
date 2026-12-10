@@ -92,7 +92,10 @@ def main():
         print('\nPreview only. Quit that Claude Desktop window, then run again with --apply (or double-click restore_chats.bat).')
         return
     if not custom_root and ca.desktop_running(args.profile):
-        print(f'\nClaude Desktop ({window}) is running. Quit it fully (also from the system tray); this continues when it closes...', flush=True)
+        print(f'\nClaude Desktop ({window}) is running. Quit it fully (also from the system tray); this continues when it closes...')
+        print('Closing the window with the X button is not enough: it keeps running in the tray. Quit it from the tray icon,')
+        stop_file = r'second-account\stop_second_window.bat' if args.profile else 'stop_normal_window.bat'
+        print(f'or double-click {stop_file} in another window to stop it.', flush=True)
         while ca.desktop_running(args.profile):
             time.sleep(2)
         time.sleep(2)

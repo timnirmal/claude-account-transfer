@@ -45,6 +45,16 @@ Your normal Claude shortcut still opens your first account. Each extra account k
 This works by starting Claude Desktop with Electron's `--user-data-dir` option, which Claude Desktop does not
 officially support; it may stop working after an update.
 
+### If the restore says it is waiting for Claude Desktop to close
+Closing a window with its X button does not quit Claude Desktop: it keeps running in the system tray, and the restore
+waits for it. Quit it from the tray icon, or stop it for real with one of these (Windows):
+- `second-account\stop_second_window.bat`: stops the second window only (`... other-name` for another profile).
+- `stop_normal_window.bat`: stops the normal window (this also ends any Claude Code chat running in it).
+- `stop_all_claude.bat`: stops every Claude Desktop window.
+
+They ask before stopping anything, and anything unsaved in that window is lost. They never touch the `claude`
+command-line tool. Skip the question with `stop_claude.ps1 -Target <normal|all|name> -Yes`.
+
 ### Save and restore chats with the second window
 Each window has its own chat list, so the scripts take a profile name (`account2` unless you chose another).
 In the second window, sign in, open the **Code** tab and start a chat once, so it creates its chat folder.
