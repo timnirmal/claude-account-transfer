@@ -78,7 +78,7 @@ set_model.bat -Title Edge -Model claude-sonnet-5-5 -Limit 1 -Apply     do it for
 set_model.bat -Title Edge -Model claude-sonnet-5-5 -Apply              do it for every chat with "Edge" in its title
 set_model.bat -FromModel claude-opus-5-5 -Model claude-sonnet-5-5      preview: move everything off one model
 ```
-Options: `-Title <text>` (title contains this), `-FromModel <id>`, `-Effort <low|medium|high|xhigh>`, `-Limit <n>`,
+Options: `-Title <text>` (title contains this; `-Title 'a|b'` for several), `-FromModel <id>`, `-Effort <low|medium|high|xhigh>`, `-Limit <n>`,
 `-IncludeArchived`, `-Profile <name>` (a second window). Python: `python3 set_model.py --title Edge --model ... --apply`.
 - A model or effort that no chat on your computer uses yet is refused as a likely typo, unless you add
   `-AllowNewModel` (`--allow-new-model`).

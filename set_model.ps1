@@ -2,7 +2,7 @@
 # With no -Apply this only previews what would change. Quit that Claude Desktop window before using -Apply.
 #
 #   set_model.ps1 -Title Edge -Model claude-sonnet-5-5 -Limit 1       preview, then add -Apply to do it
-#   -Title <text>       only chats whose title contains this text (not case sensitive)
+#   -Title <text>       only chats whose title contains this text (not case sensitive); several: -Title 'a|b'
 #   -FromModel <id>     only chats currently using this model
 #   -Model <id>         the model to set;  -Effort <level>  the effort level to set (optional)
 #   -Limit <n>          change at most n chats (use 1 to try it out first)
@@ -10,12 +10,14 @@
 #   -AllowNewModel      allow a model or effort that no chat on this computer uses yet
 #   -Profile <name>     work on a second Claude Desktop window instead of the normal one
 # This edits Claude Desktop's own files, which is not an official feature: try it on one chat first.
-param([string]$Title, [string]$FromModel, [string]$Model, [string]$Effort, [int]$Limit = 0, [switch]$Apply,
+param([string[]]$Title, [string]$FromModel, [string]$Model, [string]$Effort, [int]$Limit = 0, [switch]$Apply,
       [switch]$IncludeArchived, [switch]$AllowNewModel, [string]$Profile, [string]$Account, [string]$Root)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'ClaudeAccounts.ps1')
 
+# Several titles can be given as an array, or in one text separated by | (the way to do it from the command line).
+$Title = @($Title | ForEach-Object { $_ -split '\|' } | Where-Object { $_ })
 $customRoot = [bool]$Root
 if (-not $Root) { $Root = Get-SessionsRoot $Profile }
 if (-not $Account) { $Account = Get-SignedInAccount $Profile }
@@ -44,9 +46,16 @@ foreach ($want in @(@('model', $Model), @('effort', $Effort))) {
     }
 }
 
+# True when the chat's title contains any of the given texts (not case sensitive).
+function Test-TitleMatch($Data, [string[]]$Needles) {
+    $title = [string](Get-Field $Data 'title')
+    foreach ($needle in $Needles) { if ($title.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }
+    return $false
+}
+
 $picked = @($mine | Where-Object {
     ($IncludeArchived -or -not (Get-Field $_.Data 'isArchived')) -and
-    (-not $Title -or ([string](Get-Field $_.Data 'title')).IndexOf($Title, [StringComparison]::OrdinalIgnoreCase) -ge 0) -and
+    (-not $Title -or (Test-TitleMatch $_.Data $Title)) -and
     (-not $FromModel -or (Get-Field $_.Data 'model') -eq $FromModel)
 } | Sort-Object { Get-Activity $_.Data } -Descending)
 $changes = @($picked | Where-Object { ($Model -and (Get-Field $_.Data 'model') -ne $Model) -or ($Effort -and (Get-Field $_.Data 'effort') -ne $Effort) })

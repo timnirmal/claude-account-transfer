@@ -22,7 +22,7 @@ SAFE = re.compile(r'^[A-Za-z0-9._:-]{1,80}$')
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--title', help='only chats whose title contains this text (not case sensitive)')
+    parser.add_argument('--title', action='append', help='only chats whose title contains this text (not case sensitive); repeat or use a|b for several')
     parser.add_argument('--from-model', help='only chats currently using this model')
     parser.add_argument('--model', help='the model to set')
     parser.add_argument('--effort', help='the effort level to set (optional)')
@@ -34,6 +34,7 @@ def main():
     parser.add_argument('--account', help='account UUID (default: the account that window is signed in to)')
     parser.add_argument('--root', type=Path, help='use one specific claude-code-sessions folder')
     args = parser.parse_args()
+    args.title = [t for text in (args.title or []) for t in text.split('|') if t] or None  # 'a|b' also works
     for flag, value in (('--model', args.model), ('--effort', args.effort), ('--from-model', args.from_model)):
         if value and not SAFE.match(value):
             raise SystemExit(f'{flag} may only use letters, digits and . _ : -')
@@ -62,7 +63,7 @@ def main():
 
     picked = [(p, d) for p, d in mine
               if (args.include_archived or not d.get('isArchived'))
-              and (not args.title or args.title.lower() in str(d.get('title') or '').lower())
+              and (not args.title or any(t.lower() in str(d.get('title') or '').lower() for t in args.title))
               and (not args.from_model or d.get('model') == args.from_model)]
     picked.sort(key=lambda item: -ca.activity(item[1]))
     changes = [(p, d) for p, d in picked if (args.model and d.get('model') != args.model) or (args.effort and d.get('effort') != args.effort)]
