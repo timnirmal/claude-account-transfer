@@ -26,6 +26,13 @@ try {
     Check 'nested object kept raw' $top['o'].Text '{"x":"}","y":[1,{"q":"\\"}]}'
     Check 'remove keys keeps the rest verbatim' ([QuickJson]::RemoveKeys($tricky, [string[]]@('a', 'z', 'l'))) '{"n":12.5,"t":true,"f":false,"o":{"x":"}","y":[1,{"q":"\\"}]}}'
 
+    # SetString replaces one top-level text field and leaves everything else exactly as written, or adds it.
+    $doc = '{ "a": 1, "model": "old", "o": {"model": "inner"}, "z": "}" }'
+    Check 'set existing field' ([QuickJson]::SetString($doc, 'model', 'new')) '{ "a": 1, "model": "new", "o": {"model": "inner"}, "z": "}" }'
+    Check 'set adds a missing field' ([QuickJson]::SetString('{"a":1}', 'model', 'new')) '{"a":1,"model":"new"}'
+    Check 'set adds to an empty object' ([QuickJson]::SetString('{}', 'model', 'new')) '{"model":"new"}'
+    Check 'set escapes quotes' ([QuickJson]::SetString('{"a":1}', 'k', 'x"y')) '{"a":1,"k":"x\"y"}'
+
     # Plan and copy.
     Write-Chat $A 'chat-1' ',"lastActivityAt":5,"interruptedByQuitAt":1'
     Write-Chat $A 'chat-2' ',"lastActivityAt":9'
@@ -69,6 +76,17 @@ try {
     $both2 = New-Object System.Collections.Generic.List[object]
     foreach ($folder in @($root, $root2)) { foreach ($entry in (Read-Entries $folder)) { $both2.Add($entry) } }
     Check 'cross-window plan after copy' (Get-ChatPlan (New-ChatIndex $both2) $deleted 'chat-2' $root2 $A).Action 'have'
+
+    # Changing a chat's model edits only that field, backs the file up, and leaves no temporary files.
+    $allEntries = Read-Entries $root
+    $target = $allEntries | Where-Object { $_.Name -eq 'local_chat-2.json' }
+    $before = [IO.File]::ReadAllText($target.Path)
+    Set-ChatFields $target @{ model = 'claude-sonnet-5-5'; effort = 'medium' } (Join-Path $tmp 'backup3')
+    $after = [IO.File]::ReadAllText($target.Path)
+    Check 'model field added' $after.Contains('"model":"claude-sonnet-5-5"') $true
+    Check 'rest of the file kept' $after.StartsWith($before.TrimEnd().TrimEnd('}')) $true
+    Check 'original backed up' ([IO.File]::ReadAllText((Get-ChildItem (Join-Path $tmp 'backup3') | Select-Object -First 1).FullName)) $before
+    Check 'no temporary files left' @(Get-ChildItem (Split-Path $target.Path) -Filter '*.tmp-*').Count 0
 
     # Profile names are validated and map to the second window's folders.
     Check 'profile folder' ((Get-SessionsRoot 'account2') -like '*ClaudeProfiles\account2\claude-code-sessions') $true

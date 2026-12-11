@@ -69,6 +69,23 @@ The saved list is one file, `exports\session-manifest.json`: the newest save win
 `exports\session-snapshots\`). So to move chats from the normal window to the second one, save from the normal
 window first, then restore into the second.
 
+## Change the model of chats
+Each chat's index file stores the model (and effort level) it uses. `set_model` changes them for many chats at once.
+It previews unless you add `-Apply`, and you must quit that Claude Desktop window first.
+```
+set_model.bat -Title Edge -Model claude-sonnet-5-5 -Limit 1            preview, trying it on one chat
+set_model.bat -Title Edge -Model claude-sonnet-5-5 -Limit 1 -Apply     do it for that one chat
+set_model.bat -Title Edge -Model claude-sonnet-5-5 -Apply              do it for every chat with "Edge" in its title
+set_model.bat -FromModel claude-opus-5-5 -Model claude-sonnet-5-5      preview: move everything off one model
+```
+Options: `-Title <text>` (title contains this), `-FromModel <id>`, `-Effort <low|medium|high|xhigh>`, `-Limit <n>`,
+`-IncludeArchived`, `-Profile <name>` (a second window). Python: `python3 set_model.py --title Edge --model ... --apply`.
+- A model or effort that no chat on your computer uses yet is refused as a likely typo, unless you add
+  `-AllowNewModel` (`--allow-new-model`).
+- Only those fields change; each file is backed up to `desktop-backups\` first.
+- This edits Claude Desktop's own files, which is not an official feature. **Try it on one chat first**, reopen
+  Claude Desktop, send a message in that chat and check it answers with the new model.
+
 ## Safe by design
 - Only chat index files are written. Chat history is stored elsewhere and shared between accounts.
 - Existing chats are never overwritten, and chats you deleted in Claude Desktop are never brought back.

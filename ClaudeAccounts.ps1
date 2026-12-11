@@ -116,6 +116,33 @@ public static class QuickJson {
         return result;
     }
 
+    static string Quote(string v) {
+        StringBuilder sb = new StringBuilder("\"");
+        foreach (char c in v) {
+            if (c == '"') sb.Append("\\\"");
+            else if (c == '\\') sb.Append("\\\\");
+            else if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4"));
+            else sb.Append(c);
+        }
+        return sb.Append('"').ToString();
+    }
+
+    // The same JSON with one top-level text field set to a new value (added if it is missing);
+    // everything else is left exactly as written.
+    public static string SetString(string s, string key, string value) {
+        int valueStart = -1;
+        int valueEnd = -1;
+        Walk(s, delegate(string k, int memberStart, int vs, int ve) {
+            if (k == key && valueStart < 0) { valueStart = vs; valueEnd = ve; }
+        });
+        string quoted = Quote(value);
+        if (valueStart >= 0) return s.Substring(0, valueStart) + quoted + s.Substring(valueEnd);
+        int close = s.LastIndexOf('}');
+        string before = s.Substring(0, close).TrimEnd();
+        string separator = before.EndsWith("{") ? "" : ",";
+        return before + separator + Quote(key) + ":" + quoted + s.Substring(close);
+    }
+
     // The same JSON with the named top-level members removed; every kept member is copied exactly as written.
     public static string RemoveKeys(string s, string[] keys) {
         List<string> kept = new List<string>();
@@ -279,6 +306,26 @@ function Copy-ChatInto($Entry, [string]$Root, [string]$Account, [string]$Workspa
     try { $stream.Write($bytes, 0, $bytes.Length) } catch { $stream.Dispose(); Remove-Item $dest -ErrorAction SilentlyContinue; throw }
     $stream.Dispose()
     return $dest
+}
+
+# Changes top-level text fields (for example model) of one chat's index file, leaving everything else as it was.
+# The file is backed up first, rewritten through a temporary file, and checked to still be valid JSON; if the check
+# fails the original is put back.
+function Set-ChatFields($Entry, [hashtable]$Fields, [string]$BackupDir) {
+    New-Item -ItemType Directory -Force $BackupDir | Out-Null
+    $backupName = $Entry.Account.Substring(0, 8) + '-' + $Entry.Name
+    for ($n = 2; Test-Path (Join-Path $BackupDir $backupName); $n++) { $backupName = "$n-" + $Entry.Account.Substring(0, 8) + '-' + $Entry.Name }
+    Copy-Item $Entry.Path (Join-Path $BackupDir $backupName)
+    $text = [System.IO.File]::ReadAllText($Entry.Path, $script:Utf8NoBom)
+    foreach ($key in $Fields.Keys) { $text = [QuickJson]::SetString($text, $key, [string]$Fields[$key]) }
+    [void]$script:Json.DeserializeObject($text)   # throws if the result is not valid JSON
+    $check = [QuickJson]::TopLevel($text)
+    foreach ($key in $Fields.Keys) { if ($check[$key] -ne [string]$Fields[$key]) { throw "could not set $key" } }
+    $temp = $Entry.Path + '.tmp-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
+    [System.IO.File]::WriteAllText($temp, $text, $script:Utf8NoBom)
+    $leftover = $temp + '.old'
+    try { [System.IO.File]::Replace($temp, $Entry.Path, $leftover) } catch { Remove-Item $temp -ErrorAction SilentlyContinue; throw }
+    Remove-Item $leftover -ErrorAction SilentlyContinue
 }
 
 function New-BackupDir([string]$Base) {

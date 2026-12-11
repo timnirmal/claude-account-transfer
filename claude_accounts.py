@@ -157,5 +157,25 @@ def copy_into(source, data, root, account, workspace, backup_dir):
     return dest
 
 
+def set_fields(entry_path, fields, backup_dir):
+    """Change top-level text fields (for example "model") of one chat's index file, leaving the rest as it was.
+    The file is backed up first, rewritten through a temporary file, and checked to still be valid JSON."""
+    backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    name = account_of(entry_path)[:8] + '-' + entry_path.name
+    n = 2
+    while (backup_dir / name).exists():
+        name = f'{n}-' + account_of(entry_path)[:8] + '-' + entry_path.name
+        n += 1
+    shutil.copyfile(entry_path, backup_dir / name)
+    data = json.loads(entry_path.read_text(encoding='utf-8'))
+    data.update(fields)
+    text = json.dumps(data, ensure_ascii=False)
+    if any(json.loads(text).get(k) != v for k, v in fields.items()):
+        raise ValueError('could not set the new values')
+    temp = entry_path.with_name(entry_path.name + '.tmp-' + uuid.uuid4().hex[:6])
+    temp.write_text(text, encoding='utf-8')
+    os.replace(temp, entry_path)
+
+
 def new_backup_dir(base):
     return Path(base) / 'desktop-backups' / (datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:6])

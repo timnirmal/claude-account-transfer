@@ -76,6 +76,16 @@ class Transfer(unittest.TestCase):
         with self.assertRaises(ValueError):
             ca.app_folder('..\\evil')
 
+    def test_set_fields_changes_only_those_fields_and_backs_up(self):
+        path = self.root / A / W / 'local_chat-2.json'
+        before = json.loads(path.read_text(encoding='utf-8'))
+        backup = Path(self.tmp.name) / 'backup3'
+        ca.set_fields(path, {'model': 'claude-sonnet-5-5', 'effort': 'medium'}, backup)
+        after = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(after, {**before, 'model': 'claude-sonnet-5-5', 'effort': 'medium'})
+        self.assertEqual(json.loads(next(backup.iterdir()).read_text(encoding='utf-8')), before)
+        self.assertEqual([p.name for p in path.parent.glob('*.tmp-*')], [])
+
     def test_home_workspace(self):
         self.assertEqual(ca.home_workspace(self.root, A), W)
         self.assertIsNone(ca.home_workspace(self.root, '44444444-4444-4444-4444-444444444444'))
