@@ -58,6 +58,10 @@ class Transfer(unittest.TestCase):
             ca.copy_into(source, data, self.root, B, W, backup)
         self.assertEqual(ca.plan(ca.read_entries(self.root), deleted, 'chat-1', self.root, B)[0], 'have')
 
+    def test_save_records_archived_chats_separately(self):
+        chats = save_sessions.collect(self.root, A)
+        self.assertEqual(save_sessions.archived_ids(self.root, A, chats), ['chat-3'])  # chat-4 is deleted, not archived
+
     def test_chat_can_be_copied_into_a_second_windows_folder(self):
         second = Path(self.tmp.name) / 'second' / 'claude-code-sessions'
         (second / A / W).mkdir(parents=True)  # the same account id is signed in in the second window too

@@ -45,6 +45,15 @@ def collect(root, account):
     return chats
 
 
+def archived_ids(root, account, chats):
+    """Chats archived in this account (and not active in any other copy here): the restore can offer to archive them elsewhere too."""
+    deleted = ca.deleted_ids(root)
+    active = {c['cliSessionId'] for c in chats}
+    return sorted({data['cliSessionId'] for path, data in ca.read_entries(root)
+                   if ca.account_of(path) == account and data.get('isArchived')
+                   and path.stem.removeprefix('local_') not in deleted and data['cliSessionId'] not in active})
+
+
 def render(chats, account):
     by_id = {c['cliSessionId']: c for c in chats}
     children, roots = {}, {}
@@ -88,7 +97,8 @@ def main():
     chats = collect(args.root, account)
     if not chats:
         raise SystemExit('No chats found for that account.')
-    manifest = {'savedAt': datetime.now().isoformat(timespec='seconds'), 'account': account, 'chats': chats}
+    manifest = {'savedAt': datetime.now().isoformat(timespec='seconds'), 'account': account, 'chats': chats,
+                'archived': archived_ids(args.root, account, chats)}
     text = render(chats, account)
     snapshot = OUT / 'session-snapshots' / datetime.now().strftime('%Y%m%d-%H%M%S')
     snapshot.mkdir(parents=True, exist_ok=True)

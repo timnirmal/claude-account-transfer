@@ -31,6 +31,8 @@ try {
     Check 'set existing field' ([QuickJson]::SetString($doc, 'model', 'new')) '{ "a": 1, "model": "new", "o": {"model": "inner"}, "z": "}" }'
     Check 'set adds a missing field' ([QuickJson]::SetString('{"a":1}', 'model', 'new')) '{"a":1,"model":"new"}'
     Check 'set adds to an empty object' ([QuickJson]::SetString('{}', 'model', 'new')) '{"model":"new"}'
+    Check 'set true/false field' ([QuickJson]::SetBool('{"a":1,"isArchived":false}', 'isArchived', $true)) '{"a":1,"isArchived":true}'
+    Check 'set true/false adds a missing field' ([QuickJson]::SetBool('{"a":1}', 'isArchived', $true)) '{"a":1,"isArchived":true}'
     Check 'set escapes quotes' ([QuickJson]::SetString('{"a":1}', 'k', 'x"y')) '{"a":1,"k":"x\"y"}'
 
     # Plan and copy.

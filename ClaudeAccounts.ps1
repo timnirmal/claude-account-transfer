@@ -127,15 +127,18 @@ public static class QuickJson {
         return sb.Append('"').ToString();
     }
 
-    // The same JSON with one top-level text field set to a new value (added if it is missing);
+    public static string SetString(string s, string key, string value) { return SetRaw(s, key, Quote(value)); }
+
+    public static string SetBool(string s, string key, bool value) { return SetRaw(s, key, value ? "true" : "false"); }
+
+    // The same JSON with one top-level field set to a new value (added if it is missing);
     // everything else is left exactly as written.
-    public static string SetString(string s, string key, string value) {
+    static string SetRaw(string s, string key, string quoted) {
         int valueStart = -1;
         int valueEnd = -1;
         Walk(s, delegate(string k, int memberStart, int vs, int ve) {
             if (k == key && valueStart < 0) { valueStart = vs; valueEnd = ve; }
         });
-        string quoted = Quote(value);
         if (valueStart >= 0) return s.Substring(0, valueStart) + quoted + s.Substring(valueEnd);
         int close = s.LastIndexOf('}');
         string before = s.Substring(0, close).TrimEnd();
@@ -317,10 +320,13 @@ function Set-ChatFields($Entry, [hashtable]$Fields, [string]$BackupDir) {
     for ($n = 2; Test-Path (Join-Path $BackupDir $backupName); $n++) { $backupName = "$n-" + $Entry.Account.Substring(0, 8) + '-' + $Entry.Name }
     Copy-Item $Entry.Path (Join-Path $BackupDir $backupName)
     $text = [System.IO.File]::ReadAllText($Entry.Path, $script:Utf8NoBom)
-    foreach ($key in $Fields.Keys) { $text = [QuickJson]::SetString($text, $key, [string]$Fields[$key]) }
+    foreach ($key in $Fields.Keys) {
+        if ($Fields[$key] -is [bool]) { $text = [QuickJson]::SetBool($text, $key, [bool]$Fields[$key]) }
+        else { $text = [QuickJson]::SetString($text, $key, [string]$Fields[$key]) }
+    }
     [void]$script:Json.DeserializeObject($text)   # throws if the result is not valid JSON
     $check = [QuickJson]::TopLevel($text)
-    foreach ($key in $Fields.Keys) { if ($check[$key] -ne [string]$Fields[$key]) { throw "could not set $key" } }
+    foreach ($key in $Fields.Keys) { if ($check[$key] -ne $Fields[$key]) { throw "could not set $key" } }
     $temp = $Entry.Path + '.tmp-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
     [System.IO.File]::WriteAllText($temp, $text, $script:Utf8NoBom)
     $leftover = $temp + '.old'

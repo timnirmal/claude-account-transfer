@@ -26,6 +26,8 @@ def main():
     parser.add_argument('--root', type=Path, help='use one specific claude-code-sessions folder only')
     parser.add_argument('--also-root', type=Path, action='append', default=[], help='another folder to copy chats from')
     parser.add_argument('--manifest', type=Path, default=HERE / 'exports' / 'session-manifest.json')
+    parser.add_argument('--archive', action='store_true', help='also archive chats that were archived where the list was saved (skips the question)')
+    parser.add_argument('--no-archive', action='store_true', help='leave archive status alone (skips the question)')
     args = parser.parse_args()
     try:
         saved = json.loads(args.manifest.read_text(encoding='utf-8'))
@@ -79,8 +81,15 @@ def main():
     print(f'\n  Already in the target account: {have}\n  Missing, would be added:       {len(todo)}\n  Cannot be added:               {len(problems)}')
     for title, why in problems:
         print(f'    - {title}: {why}')
-    if not todo:
-        print('\nNothing to add. The target account already has every saved chat.')
+
+    # Chats that were archived in the account the list was saved from, but are not archived in the target account.
+    archived_there = set(saved.get('archived') or [])
+    to_archive = [(p, d) for p, d in entries
+                  if ca.root_of(p) == root and ca.account_of(p) == target and d['cliSessionId'] in archived_there
+                  and not d.get('isArchived') and p.stem.removeprefix('local_') not in deleted]
+    print(f'  Archived there, not archived here: {len(to_archive)}')
+    if not todo and not to_archive:
+        print('\nNothing to do. The target account already has every saved chat.')
         print('To move chats into a different account, sign in to it in Claude Desktop, open its Code tab once,')
         print('and run this again. The TARGET line above must show that account.')
         return
@@ -88,9 +97,29 @@ def main():
         print('    +', chat['title'])
     if len(todo) > 15:
         print(f'    ... and {len(todo) - 15} more')
+    if to_archive:
+        print('\nThese chats are archived in the account the list was saved from, but not archived in the target account:')
+        for _, d in to_archive[:10]:
+            print('    ~', d.get('title'))
+        if len(to_archive) > 10:
+            print(f'    ... and {len(to_archive) - 10} more')
     if not args.apply:
+        if to_archive:
+            print('\nWhen you restore for real, it will ask whether to archive those chats here too.')
         print('\nPreview only. Quit that Claude Desktop window, then run again with --apply (or double-click restore_chats.bat).')
         return
+    # Ask before anything is written. Only an explicit yes archives; no answer means no.
+    do_archive = False
+    if to_archive:
+        if args.archive:
+            do_archive = True
+        elif not args.no_archive:
+            try:
+                answer = input(f'\nAlso archive those {len(to_archive)} chats in the target account? (archived chats are hidden from the Code tab list) [y/N] ')
+            except EOFError:
+                answer = ''
+            do_archive = answer.strip().lower() in ('y', 'yes')
+        print(f'OK: those {len(to_archive)} chats will be archived.' if do_archive else 'OK: archive status will be left as it is.')
     if not custom_root and ca.desktop_running(args.profile):
         print(f'\nClaude Desktop ({window}) is running. Quit it fully (also from the system tray); this continues when it closes...')
         print('Closing the window with the X button is not enough: it keeps running in the tray. Quit it from the tray icon,')
@@ -108,7 +137,17 @@ def main():
             print('  added:', chat['title'])
         except (ValueError, OSError) as error:
             print(f'  skipped: {chat["title"]} - {error}')
-    print(f'\nAdded {done} chats. Backup of the source files: {backup}\nReopen Claude Desktop to see them.')
+    archived_now = 0
+    if do_archive:
+        for path, d in to_archive:
+            try:
+                ca.set_fields(path, {'isArchived': True}, backup)
+                archived_now += 1
+                print('  archived:', d.get('title'))
+            except (ValueError, OSError) as error:
+                print(f"  could not archive: {d.get('title')} - {error}")
+    extra = f', archived {archived_now}' if do_archive else ''
+    print(f'\nAdded {done} chats{extra}. Backup of the original files: {backup}\nReopen Claude Desktop to see them.')
 
 
 if __name__ == '__main__':

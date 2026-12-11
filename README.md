@@ -18,7 +18,9 @@ tree, then add the chats to whichever account you switched to. Everything stays 
 2. **Switch accounts:** sign in to the other account in Claude Desktop and open the **Code** tab once.
 3. **Restore:** double-click `restore_chats.bat`.
    - Check the `TARGET` line. It must be the account you want the chats in.
-   - It shows how many chats are missing, then waits for you to quit Claude Desktop (also from the system tray).
+   - It shows how many chats are missing. If some chats were archived in the account you saved from but are not
+     archived in the target account, it lists them and **asks whether to archive them there too** (default: no).
+   - Then it waits for you to quit Claude Desktop (also from the system tray).
    - Reopen Claude Desktop. The chats are there with their titles and tree.
 
 To preview without changing anything, run `restore_chats.ps1` with no switches:
@@ -85,6 +87,13 @@ Options: `-Title <text>` (title contains this; `-Title 'a|b'` for several), `-Fr
 - Only those fields change; each file is backed up to `desktop-backups\` first.
 - This edits Claude Desktop's own files, which is not an official feature. **Try it on one chat first**, reopen
   Claude Desktop, send a message in that chat and check it answers with the new model.
+
+## About archived chats
+Archive status is stored separately for each account, so archiving a chat in one account does not archive it in
+another. The saved list only contains chats that are not archived, so archived chats are never copied to another
+account. `save_sessions` also records *which* chats were archived, and `restore_chats` offers to archive those same
+chats in the target account (only chats the target already has). Skip the question with `-Archive` / `-NoArchive`
+(`--archive` / `--no-archive` in Python). Saved lists from before this feature simply have nothing to ask about.
 
 ## Safe by design
 - Only chat index files are written. Chat history is stored elsewhere and shared between accounts.

@@ -6,7 +6,10 @@
 #                  Chats can come from either window's folder.
 # -To <uuid>       target account (default: the account that window is signed in to)
 # -Root <folder>   use one specific claude-code-sessions folder only; -AlsoRoot <folders> adds more places to copy from
-param([switch]$Apply, [string]$Profile, [string]$To, [string]$Root, [string[]]$AlsoRoot, [string]$Manifest)
+# -Archive / -NoArchive  answer the "also archive the chats that were archived in the account you saved from?" question
+#                        in advance (without either, -Apply asks you)
+param([switch]$Apply, [string]$Profile, [string]$To, [string]$Root, [string[]]$AlsoRoot, [string]$Manifest,
+      [switch]$Archive, [switch]$NoArchive)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'ClaudeAccounts.ps1')
@@ -74,19 +77,48 @@ Write-Host "  Already in the target account: $have"
 Write-Host "  Missing, would be added:       $($todo.Count)"
 Write-Host "  Cannot be added:               $($problems.Count)"
 foreach ($problem in $problems) { Write-Host "    - $($problem[0]): $($problem[1])" }
-if ($todo.Count -eq 0) {
+
+# Chats that were archived in the account the list was saved from, but are not archived in the target account.
+$archivedHere = @{}
+$savedArchived = Get-Field $saved 'archived'
+if ($savedArchived) { foreach ($id in @($savedArchived)) { $archivedHere[[string]$id] = $true } }
+$toArchive = @($entries | Where-Object {
+    $_.Root -eq $targetFull -and $_.Account -eq $target -and $archivedHere.ContainsKey([string]$_.Data['cliSessionId']) -and
+    -not (Get-Field $_.Data 'isArchived') -and -not $deleted.Contains((Get-Alias $_)) })
+Write-Host "  Archived there, not archived here: $($toArchive.Count)"
+
+if ($todo.Count -eq 0 -and $toArchive.Count -eq 0) {
     Write-Host ''
-    Write-Host 'Nothing to add. The target account already has every saved chat.'
+    Write-Host 'Nothing to do. The target account already has every saved chat.'
     Write-Host 'To move chats into a different account, sign in to it in Claude Desktop, open its Code tab once,'
     Write-Host 'and run this again. The TARGET line above must show that account.'
     exit 0
 }
-foreach ($item in ($todo | Select-Object -First 15)) { Write-Host "    + $($item[0]['title'])" }
+foreach ($item in @($todo | Select-Object -First 15)) { Write-Host "    + $($item[0]['title'])" }
 if ($todo.Count -gt 15) { Write-Host "    ... and $($todo.Count - 15) more" }
+if ($toArchive.Count -gt 0) {
+    Write-Host ''
+    Write-Host "These chats are archived in the account the list was saved from, but not archived in the target account:"
+    foreach ($entry in ($toArchive | Select-Object -First 10)) { Write-Host "    ~ $(Get-Field $entry.Data 'title')" }
+    if ($toArchive.Count -gt 10) { Write-Host "    ... and $($toArchive.Count - 10) more" }
+}
 if (-not $Apply) {
     Write-Host ''
+    if ($toArchive.Count -gt 0) { Write-Host 'When you restore for real, it will ask whether to archive those chats here too.' }
     Write-Host 'Preview only. Quit that Claude Desktop window, then run again with -Apply (or double-click restore_chats.bat).'
     exit 0
+}
+# Ask before anything is written. Only an explicit yes archives; no answer means no.
+$doArchive = $false
+if ($toArchive.Count -gt 0) {
+    if ($Archive) { $doArchive = $true }
+    elseif (-not $NoArchive) {
+        Write-Host ''
+        $answer = Read-Host "Also archive those $($toArchive.Count) chats in the target account? (archived chats are hidden from the Code tab list) [y/N]"
+        $text = "$answer"
+        $doArchive = ($text.Trim() -match '^(y|yes)$')
+    }
+    Write-Host $(if ($doArchive) { "OK: those $($toArchive.Count) chats will be archived." } else { 'OK: archive status will be left as it is.' })
 }
 if (-not $customRoot -and (Test-DesktopRunning $Profile)) {
     Write-Host ''
@@ -108,6 +140,18 @@ foreach ($item in $todo) {
         Write-Host "  skipped: $($item[0]['title']) - $($_.Exception.Message)"
     }
 }
+$archivedNow = 0
+if ($doArchive) {
+    foreach ($entry in $toArchive) {
+        try {
+            Set-ChatFields $entry @{ isArchived = $true } $backup
+            $archivedNow++
+            Write-Host "  archived: $(Get-Field $entry.Data 'title')"
+        } catch {
+            Write-Host "  could not archive: $(Get-Field $entry.Data 'title') - $($_.Exception.Message)"
+        }
+    }
+}
 Write-Host ''
-Write-Host "Added $done chats. Backup of the source files: $backup"
+Write-Host "Added $done chats$(if ($doArchive) { ", archived $archivedNow" }). Backup of the original files: $backup"
 Write-Host 'Reopen Claude Desktop to see them.'

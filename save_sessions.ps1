@@ -38,8 +38,10 @@ if (-not (Test-Path $Root)) {
 
 $deleted = Get-DeletedIds $Root
 $best = @{}
+$archivedIds = @{}
 foreach ($entry in (Read-Entries $Root)) {
-    if ($entry.Account -ne $Account -or (Get-Field $entry.Data 'isArchived') -or $deleted.Contains((Get-Alias $entry))) { continue }
+    if ($entry.Account -ne $Account -or $deleted.Contains((Get-Alias $entry))) { continue }
+    if (Get-Field $entry.Data 'isArchived') { $archivedIds[$entry.Data['cliSessionId']] = $true; continue }
     $key = $entry.Data['cliSessionId']
     if (-not $best.ContainsKey($key) -or (Get-Activity $entry.Data) -gt (Get-Activity $best[$key].Data)) { $best[$key] = $entry }
 }
@@ -79,7 +81,7 @@ foreach ($chat in ($chats | Sort-Object { $_.lastActivityAt } -Descending)) {
 $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add("Claude Desktop chats - saved $(Get-Date -Format 'yyyy-MM-dd HH:mm')")
 $lines.Add("Account: $Account")
-$lines.Add("$($chats.Count) chats (archived chats not included)")
+$lines.Add("$($chats.Count) chats ($($archivedIds.Count) archived chats are not listed)")
 $lines.Add('')
 function Add-Branch($Chat, [int]$Depth) {
     $lines.Add(('    ' * $Depth) + '- ' + $Chat.title)
@@ -93,7 +95,9 @@ foreach ($project in $projects) {
     $lines.Add('')
 }
 
-$manifest = [ordered]@{ savedAt = (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'); account = $Account; chats = @($chats) }
+# Chats archived here and not active in any other copy in this account: the restore can offer to archive them elsewhere too.
+$archived = @($archivedIds.Keys | Where-Object { -not $best.ContainsKey($_) } | Sort-Object)
+$manifest = [ordered]@{ savedAt = (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'); account = $Account; chats = @($chats); archived = $archived }
 $manifestText = $manifest | ConvertTo-Json -Depth 5
 $treeText = $lines -join "`r`n"
 $out = Join-Path $PSScriptRoot 'exports'
