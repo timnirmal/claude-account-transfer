@@ -29,9 +29,15 @@ function Set-Handler([string]$Command) {
 function Restore-Handler {
     if (Test-Path $backupFile) {
         $original = [System.IO.File]::ReadAllText($backupFile).Trim()
-        Set-Handler $original
+        if ($original -eq '<no-scheme-key>') {          # nothing was registered before: remove what we created
+            Remove-Item -Path "HKCU:\Software\Classes\$Scheme" -Recurse -Force -ErrorAction SilentlyContinue
+        } elseif ($original -eq '<no-command>') {       # the link type existed but had no open command
+            Remove-Item -Path "HKCU:\Software\Classes\$Scheme\shell" -Recurse -Force -ErrorAction SilentlyContinue
+        } else {
+            Set-Handler $original
+        }
         Remove-Item $backupFile -Force
-        Write-Host 'The claude:// link handler is back to what it was.'
+        Write-Host "The $Scheme`:// link handler is back to what it was."
     } else {
         $current = Get-Handler
         if ($current -and $current -like '*forward_login_link.ps1*') {
@@ -55,12 +61,21 @@ if (-not $NoWait -and -not $SkipChecks -and -not (Test-DesktopRunning $Name)) {
     exit 1
 }
 $current = Get-Handler
-if (-not $current) { Write-Host "No '$Scheme' link handler is registered on this computer, so there is nothing to redirect."; exit 1 }
 New-Item -ItemType Directory -Force $backupDir | Out-Null
-if ($current -like '*forward_login_link.ps1*') {
+if ($current -and $current -like '*forward_login_link.ps1*') {
     Write-Host 'A redirect was already active (an earlier run was interrupted). Keeping the original setting saved then.'
-} else {
+} elseif ($current) {
     [System.IO.File]::WriteAllText($backupFile, $current)
+} else {
+    # Nothing is registered for this link type for the current Windows user ($env:USERNAME). Create it for this sign-in only.
+    $hadScheme = Test-Path "HKCU:\Software\Classes\$Scheme"
+    Write-Host "No '$Scheme' link handler was registered for Windows user '$env:USERNAME'; adding one just for this sign-in."
+    [System.IO.File]::WriteAllText($backupFile, $(if ($hadScheme) { '<no-command>' } else { '<no-scheme-key>' }))
+    if (-not $hadScheme) {
+        New-Item -Path "HKCU:\Software\Classes\$Scheme" -Force | Out-Null
+        Set-ItemProperty -Path "HKCU:\Software\Classes\$Scheme" -Name '(default)' -Value "URL:$Scheme"
+        New-ItemProperty -Path "HKCU:\Software\Classes\$Scheme" -Name 'URL Protocol' -Value '' -PropertyType String -Force | Out-Null
+    }
 }
 $accountAtStart = if ($NoWait) { $null } else { Get-SignedInAccount $Name }
 Set-Handler ('powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $forwarder + '" -Name "' + $Name + '" -Link "%1"')
