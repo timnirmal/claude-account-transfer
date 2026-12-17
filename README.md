@@ -47,6 +47,21 @@ Your normal Claude shortcut still opens your first account. Each extra account k
 This works by starting Claude Desktop with Electron's `--user-data-dir` option, which Claude Desktop does not
 officially support; it may stop working after an update.
 
+### If signing in sends you back to the main window
+Signing in opens your browser, which ends with a `claude://` link. Windows hands that link to the **main** Claude
+Desktop window, not to the second window that started the sign-in, so the second window never logs in (and the main
+window may even sign itself in to that account). `second-account\deliver_login_link.bat <name>` hands the link to the
+right window:
+1. In the second window, click sign in. The browser opens; sign in there.
+2. When the browser offers to open Claude, click **Cancel**, so the main window does not take the link.
+3. Copy the `claude://` link (for example right-click the "Open Claude" button or link, then "Copy link address").
+4. Run `second-account\deliver_login_link.bat <name>` and paste the link. It is hidden as you paste and never saved.
+
+The link is a one-time sign-in code, so use it within a minute or two and treat it like a password. The helper only
+accepts text that starts with `claude://` and checks that the profile's window is open. This is a workaround that
+depends on how Claude Desktop handles deep links, so it may not work on every version; if the window stays signed
+out, start the sign-in again.
+
 ### If the restore says it is waiting for Claude Desktop to close
 Closing a window with its X button does not quit Claude Desktop: it keeps running in the system tray, and the restore
 waits for it. Quit it from the tray icon, or stop it for real with one of these (Windows):
