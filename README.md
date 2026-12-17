@@ -50,17 +50,32 @@ officially support; it may stop working after an update.
 ### If signing in sends you back to the main window
 Signing in opens your browser, which ends with a `claude://` link. Windows hands that link to the **main** Claude
 Desktop window, not to the second window that started the sign-in, so the second window never logs in (and the main
-window may even sign itself in to that account). `second-account\deliver_login_link.bat <name>` hands the link to the
-right window:
-1. In the second window, click sign in. The browser opens; sign in there.
-2. When the browser offers to open Claude, click **Cancel**, so the main window does not take the link.
-3. Copy the `claude://` link (for example right-click the "Open Claude" button or link, then "Copy link address").
-4. Run `second-account\deliver_login_link.bat <name>` and paste the link. It is hidden as you paste and never saved.
+window may even sign itself in to that account). Two helpers fix this:
 
-The link is a one-time sign-in code, so use it within a minute or two and treat it like a password. The helper only
-accepts text that starts with `claude://` and checks that the profile's window is open. This is a workaround that
-depends on how Claude Desktop handles deep links, so it may not work on every version; if the window stays signed
-out, start the sign-in again.
+**Recommended: `second-account\redirect_login.bat <name>`**
+1. Open the window: `open_second_claude.bat <name>`. Don't start or restart the main window meanwhile.
+2. Run `redirect_login.bat <name>`. For the length of one sign-in it points the per-user Windows setting that opens
+   `claude://` links (`HKCU\Software\Classes\claude`) at a small forwarder, so the link reaches that window.
+3. In that window click sign in, and finish in the browser. It works even if your browser always opens Claude links
+   without asking.
+4. It puts the original setting back by itself when the window is signed in, after 5 minutes, or when you press **Q**.
+   If it is ever interrupted (window closed, power cut), run `restore_login_handler.bat`. A short log of each run
+   (no links) is kept in `%TEMP%\claude-login-redirect.log`.
+   To pass the window name from a double-click, make a tiny launcher that calls `redirect_login.bat <name>`, like
+   `open_second_claude_<name>.bat` does for opening the window.
+
+The original setting is saved to `%LOCALAPPDATA%\claude-account-transfer` first. The forwarder accepts only text that
+starts with `claude://`, never shows or saves the link, and logs a one-line note (no link) to
+`%TEMP%\claude-login-forward.log`. While the redirect is on, every `claude://` link on your computer goes to that window.
+
+**Manual fallback: `second-account\deliver_login_link.bat <name>`** (for when you would rather not change the setting)
+1. In the second window click sign in; in the browser, when it offers to open Claude, click **Cancel**.
+2. Copy the `claude://` link (for example right-click the "Open Claude" button, then "Copy link address").
+3. Run `deliver_login_link.bat <name>` and paste it. It is hidden as you paste and never saved.
+
+The link is a one-time sign-in code: use it within a minute or two and treat it like a password. This only works if
+your browser actually asks before opening Claude (a remembered "always allow" skips that). Both helpers depend on how
+Claude Desktop handles deep links, so they may not work on every version; if the window stays signed out, try again.
 
 ### If the restore says it is waiting for Claude Desktop to close
 Closing a window with its X button does not quit Claude Desktop: it keeps running in the system tray, and the restore
