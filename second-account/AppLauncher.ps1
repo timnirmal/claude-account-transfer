@@ -1,8 +1,31 @@
-# Starts Claude Desktop with command-line arguments (used by Launch-Claude.ps1 and deliver_login_link.ps1).
+# Starts Claude Desktop with command-line arguments (used by Launch-Claude.ps1, deliver_login_link.ps1 and forward_login_link.ps1).
+#
+# A Microsoft Store app can only be started through its app identity. Newer versions of Claude Desktop add a second start
+# entry, "ClaudeDirect", that runs it as a plain desktop program, which is the one that accepts command-line arguments
+# such as --user-data-dir. This tries that entry first, then the original "Claude" entry, then the claude-desktop.exe
+# shortcut, and logs which one worked (never the arguments, which can contain a sign-in link) to
+# %TEMP%\claude-second-window.log.
+
+function Get-ClaudeStartEntries {
+    $entries = @()
+    $package = Get-AppxPackage -Name '*Claude*' | Select-Object -First 1
+    if ($package) {
+        $ids = @((Get-AppxPackageManifest $package).Package.Applications.Application | ForEach-Object { $_.Id })
+        foreach ($id in 'ClaudeDirect', 'Claude') { if ($ids -contains $id) { $entries += "$($package.PackageFamilyName)!$id" } }
+    }
+    if ($entries.Count -eq 0) {
+        $app = Get-StartApps | Where-Object Name -eq 'Claude' | Select-Object -First 1
+        if ($app) { $entries += $app.AppID }
+    }
+    return $entries
+}
+
 function Start-ClaudeWithArguments([string]$Arguments) {
-    # Microsoft Store installs can only be started through their app identity.
-    $app = Get-StartApps | Where-Object Name -eq 'Claude' | Select-Object -First 1
-    if ($app) {
+    $log = Join-Path $env:TEMP 'claude-second-window.log'
+    function Note([string]$Text) { Add-Content -Path $log -Value ("{0}  {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Text) }
+    $lastError = $null
+    $entries = @(Get-ClaudeStartEntries)
+    if ($entries.Count -gt 0) {
         if (-not ('AppLauncher' -as [type])) {
             Add-Type -TypeDefinition @"
 using System;
@@ -22,13 +45,25 @@ public static class AppLauncher {
 }
 "@
         }
-        [void][AppLauncher]::Launch($app.AppID, $Arguments)
-        return
+        foreach ($entry in $entries) {
+            try {
+                $processId = [AppLauncher]::Launch($entry, $Arguments)
+                Note "started through '$($entry.Split('!')[1])' (process $processId)"
+                return
+            } catch {
+                $lastError = $_.Exception.Message
+                Note "'$($entry.Split('!')[1])' failed: $lastError"
+            }
+        }
     }
-    # Regular (non-Store) installs: start the program directly.
-    foreach ($relative in 'Programs\Claude\Claude.exe', 'AnthropicClaude\Claude.exe') {
-        $exe = Join-Path $env:LOCALAPPDATA $relative
-        if (Test-Path $exe) { Start-Process $exe -ArgumentList $Arguments; return }
+    # Last resorts: the claude-desktop.exe shortcut the new version registers, then regular (non-Store) installs.
+    $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\claude-desktop.exe'
+    $candidates = @($alias) + @('Programs\Claude\Claude.exe', 'AnthropicClaude\Claude.exe' | ForEach-Object { Join-Path $env:LOCALAPPDATA $_ })
+    foreach ($exe in $candidates) {
+        if (Test-Path $exe) {
+            try { Start-Process $exe -ArgumentList $Arguments; Note "started through $(Split-Path $exe -Leaf)"; return }
+            catch { $lastError = $_.Exception.Message; Note "$(Split-Path $exe -Leaf) failed: $lastError" }
+        }
     }
-    throw 'Could not find Claude Desktop. Is it installed?'
+    throw "Could not start Claude Desktop. Last error: $lastError  (details: $log)"
 }

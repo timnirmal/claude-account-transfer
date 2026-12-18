@@ -45,7 +45,10 @@ Instead of signing out and in, keep each account signed in to its own Claude Des
 Your normal Claude shortcut still opens your first account. Each extra account keeps its profile in
 `%USERPROFILE%\ClaudeProfiles\<name>`, outside this repo.
 This works by starting Claude Desktop with Electron's `--user-data-dir` option, which Claude Desktop does not
-officially support; it may stop working after an update.
+officially support; it may stop working after an update. Updates are the usual cause: a Store update closes every
+open window (only the main one comes back) and can change how the app must be started. The launcher tries the app's
+start entries in turn (`ClaudeDirect`, then `Claude`, then the `claude-desktop.exe` shortcut) and writes which one
+worked to `%TEMP%\claude-second-window.log`; if a window refuses to open after an update, read that log first.
 
 ### If signing in sends you back to the main window
 Signing in opens your browser, which ends with a `claude://` link. Windows hands that link to the **main** Claude
@@ -117,6 +120,31 @@ Options: `-Title <text>` (title contains this; `-Title 'a|b'` for several), `-Fr
 - Only those fields change; each file is backed up to `desktop-backups\` first.
 - This edits Claude Desktop's own files, which is not an official feature. **Try it on one chat first**, reopen
   Claude Desktop, send a message in that chat and check it answers with the new model.
+
+## Delete many chats at once (`delete_chats.ps1`, Windows)
+Removes chats from **one window's account** the way Claude Desktop's own delete does (the chat's file is removed and a
+small `deleted_<id>` marker is left). Other accounts keep their own copies.
+```
+delete_chats.ps1 -Profile work -Folder C:\code\my-project -Keep 'Title one|Title two'          preview
+delete_chats.ps1 -Profile work -Folder C:\code\my-project -Keep 'Title one|Title two' -Apply   do it
+```
+- It previews by default, needs `-Folder` and/or `-Title` (so it cannot delete everything by accident), skips archived
+  chats unless `-IncludeArchived`, and asks you to type `DELETE` before writing (`-Yes` skips that for scripts).
+- Quit that Claude Desktop window first; the script waits for you.
+- Every file is backed up to `desktop-backups\` first, and `-Undo "<backup folder>" -Apply` puts a whole run back.
+- Leave out `-Profile` to work on the normal window.
+
+## Carry a second window's changes to the main window (`sync_profile_to_main.bat <name>`)
+Each window keeps its own copy of every chat, so changes do not follow you from one window to the other. This does two
+things for the main window, using what you did in the second window `<name>`:
+1. **Copies** chats the second window has and main does not, and offers to **archive** chats you archived there.
+2. **Carries deletions over**: chats you deleted in the second window are deleted in main too (`delete_chats.ps1
+   -SyncDeletionsFrom <name>`). You must type `DELETE`. A chat you used in main *after* it was deleted in the second
+   window is left alone, and everything is backed up with an undo.
+
+Add `-PreviewOnly` to see what would happen, or `-NoDelete` to copy without deleting anything. Run it from Explorer
+(not from inside Claude): the main window must be closed while it writes, which ends any Claude Code chat running in it.
+A copy of what it printed is kept in `exports\sync-last-run.txt`.
 
 ## About archived chats
 Archive status is stored separately for each account, so archiving a chat in one account does not archive it in

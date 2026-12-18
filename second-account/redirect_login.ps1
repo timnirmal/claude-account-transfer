@@ -9,8 +9,8 @@
 #   3. In that window click sign in, and finish in the browser.
 # It restores the setting by itself when that window is signed in, after 5 minutes, or when you press a key.
 # If anything goes wrong (closed the window, power cut): run  restore_login_handler.bat
-# (-Scheme, -NoWait and -SkipChecks exist for testing the logic on a throwaway link type.)
-param([string]$Name = 'account2', [switch]$Restore, [string]$Scheme = 'claude', [switch]$NoWait, [switch]$SkipChecks)
+# (-Scheme, -NoWait, -SkipChecks and -DryRunForwarder exist for testing the logic on a throwaway link type.)
+param([string]$Name = 'account2', [switch]$Restore, [string]$Scheme = 'claude', [switch]$NoWait, [switch]$SkipChecks, [switch]$DryRunForwarder)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path (Split-Path $PSScriptRoot -Parent) 'ClaudeAccounts.ps1')
@@ -78,7 +78,8 @@ if ($current -and $current -like '*forward_login_link.ps1*') {
     }
 }
 $accountAtStart = if ($NoWait) { $null } else { Get-SignedInAccount $Name }
-Set-Handler ('powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $forwarder + '" -Name "' + $Name + '" -Link "%1"')
+$forwardCommand = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $forwarder + '" -Name "' + $Name + '" -Link "%1"' + $(if ($DryRunForwarder) { ' -DryRun' } else { '' })
+Set-Handler $forwardCommand
 Write-Host "Redirect is ON: claude:// links now go to the '$Name' window."
 if ($NoWait) { Write-Host '(-NoWait: not waiting; run with -Restore to switch it back.)'; exit 0 }
 $runLog = Join-Path $env:TEMP 'claude-login-redirect.log'

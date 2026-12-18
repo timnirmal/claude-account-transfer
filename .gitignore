@@ -2,3 +2,6 @@
 /exports/
 /desktop-backups/
 __pycache__/
+
+# Logs written by Claude Desktop when started from this folder
+*.log

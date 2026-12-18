@@ -9,7 +9,7 @@ try {
     . (Join-Path (Split-Path $PSScriptRoot -Parent) 'ClaudeAccounts.ps1')
     $profileDir = Get-AppFolder $Name      # also checks the name
     if ("$Link" -notmatch '^claude://[^\s"]{1,4000}$') { Note "refused a link that does not look like claude:// (for '$Name')"; exit 1 }
-    if ($DryRun) { Write-Host "Dry run. Would send a claude:// link to the '$Name' window ($profileDir)."; exit 0 }
+    if ($DryRun) { Note "dry run: a claude:// link reached the forwarder for '$Name' (nothing was sent)"; Write-Host "Dry run. Would send a claude:// link to the '$Name' window ($profileDir)."; exit 0 }
     Start-ClaudeWithArguments "--user-data-dir=`"$profileDir`" -- `"$Link`""
     Note "sent a sign-in link to the '$Name' window"
 } catch {
