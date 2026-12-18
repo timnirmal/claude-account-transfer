@@ -11,8 +11,8 @@
 param([string]$From = 'account2', [switch]$NoDelete, [switch]$PreviewOnly)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-New-Item -ItemType Directory -Force (Join-Path $here 'exports') | Out-Null
-try { Start-Transcript -Path (Join-Path $here 'exports\sync-last-run.txt') -Force | Out-Null } catch { }
+New-Item -ItemType Directory -Force (Join-Path (Split-Path $here -Parent) 'exports') | Out-Null
+try { Start-Transcript -Path (Join-Path (Split-Path $here -Parent) 'exports\sync-last-run.txt') -Force | Out-Null } catch { }
 try {
     Write-Host "Carrying changes from the '$From' window to the main window."
     Write-Host ''

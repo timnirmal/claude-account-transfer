@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claude_accounts as ca
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent  # repo root
 SAFE = re.compile(r'^[A-Za-z0-9._:-]{1,80}$')
 
 

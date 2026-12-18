@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claude_accounts as ca
 
-OUT = Path(__file__).resolve().parent / 'exports'
+OUT = Path(__file__).resolve().parent.parent / 'exports'  # repo root
 # To label a project differently from its folder name, add its full path here, e.g. {r'C:\work\app': 'app (monorepo)'}.
 PROJECT_NAMES = {}
 

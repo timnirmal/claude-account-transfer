@@ -80,7 +80,7 @@ if (-not $customRoot -and (Test-DesktopRunning $Profile)) {
     while (Test-DesktopRunning $Profile) { Start-Sleep -Seconds 2 }
     Start-Sleep -Seconds 2
 }
-$backup = New-BackupDir $PSScriptRoot
+$backup = New-BackupDir $script:RepoRoot
 $fields = @{}
 if ($Model) { $fields['model'] = $Model }
 if ($Effort) { $fields['effort'] = $Effort }

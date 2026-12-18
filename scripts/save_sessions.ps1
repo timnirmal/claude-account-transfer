@@ -100,7 +100,7 @@ $archived = @($archivedIds.Keys | Where-Object { -not $best.ContainsKey($_) } | 
 $manifest = [ordered]@{ savedAt = (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'); account = $Account; chats = @($chats); archived = $archived }
 $manifestText = $manifest | ConvertTo-Json -Depth 5
 $treeText = $lines -join "`r`n"
-$out = Join-Path $PSScriptRoot 'exports'
+$out = Join-Path $script:RepoRoot 'exports'
 $snapshot = Join-Path $out ('session-snapshots\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Force $snapshot | Out-Null
 foreach ($folder in @($out, $snapshot)) {

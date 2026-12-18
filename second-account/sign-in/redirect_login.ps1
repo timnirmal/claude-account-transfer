@@ -13,7 +13,7 @@
 param([string]$Name = 'account2', [switch]$Restore, [string]$Scheme = 'claude', [switch]$NoWait, [switch]$SkipChecks, [switch]$DryRunForwarder)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-. (Join-Path (Split-Path $PSScriptRoot -Parent) 'ClaudeAccounts.ps1')
+. (Join-Path $PSScriptRoot '..\..\scripts\ClaudeAccounts.ps1')
 
 if ($Scheme -notmatch '^[a-z][a-z0-9+.-]{0,30}$') { throw 'Invalid link type name.' }
 $key = "HKCU:\Software\Classes\$Scheme\shell\open\command"

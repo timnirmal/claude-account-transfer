@@ -5,3 +5,6 @@ __pycache__/
 
 # Logs written by Claude Desktop when started from this folder
 *.log
+
+# Your own shortcuts (account names etc.), never committed
+/my-launchers/

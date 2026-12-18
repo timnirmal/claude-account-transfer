@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 
 $customRoot = [bool]$Root
 if (-not $Root) { $Root = Get-SessionsRoot $Profile }
-if (-not $Manifest) { $Manifest = Join-Path $PSScriptRoot 'exports\session-manifest.json' }
+if (-not $Manifest) { $Manifest = Join-Path $script:RepoRoot 'exports\session-manifest.json' }
 if (-not (Test-Path $Manifest)) { Write-Host "No saved chat list at $Manifest. Run save_sessions first."; exit 1 }
 $saved = Read-JsonFile $Manifest
 $chats = @($saved['chats'])
@@ -129,7 +129,7 @@ if (-not $customRoot -and (Test-DesktopRunning $Profile)) {
     while (Test-DesktopRunning $Profile) { Start-Sleep -Seconds 2 }
     Start-Sleep -Seconds 2
 }
-$backup = New-BackupDir $PSScriptRoot
+$backup = New-BackupDir $script:RepoRoot
 $done = 0
 foreach ($item in $todo) {
     try {

@@ -5,6 +5,6 @@ rem Double-click it from Explorer (not from inside Claude): the main window has 
 cd /d "%~dp0"
 set "NAME=%~1"
 if "%NAME%"=="" set "NAME=account2"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0sync_profile_to_main.ps1" -From "%NAME%" %2 %3
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\sync_profile_to_main.ps1" -From "%NAME%" %2 %3
 echo.
 pause

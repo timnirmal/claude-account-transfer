@@ -123,7 +123,7 @@ if (-not $Yes) {
 }
 Wait-ForWindowToClose
 
-$backup = New-BackupDir $PSScriptRoot
+$backup = New-BackupDir $script:RepoRoot
 New-Item -ItemType Directory -Force $backup | Out-Null
 $stamp = [string][DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 $items = @()

@@ -1,6 +1,6 @@
 # Tests for the PowerShell version. Run:  powershell -NoProfile -ExecutionPolicy Bypass -File tests\test_transfer.ps1
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '..\ClaudeAccounts.ps1')
+. (Join-Path $PSScriptRoot '..\scripts\ClaudeAccounts.ps1')
 $failures = 0
 function Check([string]$Name, $Actual, $Expected) {
     if ($Actual -ceq $Expected) { Write-Host "ok   $Name" } else { Write-Host "FAIL $Name  (got '$Actual', expected '$Expected')"; $script:failures++ }

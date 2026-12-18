@@ -4,6 +4,6 @@ rem Closing it with the X leaves it running in the tray; this stops it for real.
 set "NAME=%~1"
 if "%NAME%"=="" set "NAME=account2"
 cd /d "%~dp0.."
-powershell -NoProfile -ExecutionPolicy Bypass -File "%CD%\stop_claude.ps1" -Target "%NAME%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%CD%\scripts\stop_claude.ps1" -Target "%NAME%"
 echo.
 pause

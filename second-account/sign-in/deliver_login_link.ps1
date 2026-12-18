@@ -13,8 +13,8 @@
 param([string]$Name = 'account2', [switch]$DryRun)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-. (Join-Path $PSScriptRoot 'AppLauncher.ps1')
-. (Join-Path (Split-Path $PSScriptRoot -Parent) 'ClaudeAccounts.ps1')
+. (Join-Path $PSScriptRoot '..\scripts\AppLauncher.ps1')
+. (Join-Path $PSScriptRoot '..\..\scripts\ClaudeAccounts.ps1')
 
 $profileDir = Get-AppFolder $Name    # also checks the name
 if (-not (Test-Path $profileDir)) {

@@ -5,6 +5,7 @@
 # added to another account by copying its index file. Only index files are written; chat history is not touched.
 
 Add-Type -AssemblyName System.Web.Extensions
+$script:RepoRoot = Split-Path $PSScriptRoot -Parent   # exports\ and desktop-backups\ live here, not in scripts\
 $script:Json = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $script:Json.MaxJsonLength = [int]::MaxValue
 $script:Json.RecursionLimit = 1000
